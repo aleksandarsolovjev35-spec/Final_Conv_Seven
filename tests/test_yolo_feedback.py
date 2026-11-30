@@ -346,6 +346,51 @@ class YoloServerRoutesTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_yolo_store_keeps_configured_root_after_detaching_batch(self):
+        configured_root = self.server.archive.root_folder
+        self.server.batch_root_folder = configured_root
+        self.server.batch_selected = True
+        self.server.line_status = {"state": "IDLE"}
+
+        selected_store = self.server.get_yolo_store()
+        self.assertEqual(selected_store.root_folder, configured_root)
+        self.server.detach_batch()
+        detached_store = self.server.get_yolo_store()
+
+        self.assertEqual(detached_store.root_folder, configured_root)
+
+    def test_yolo_workflow_rejected_when_a_batch_is_selected(self):
+        self.server.batch_selected = True
+        responses = [
+            self.client.get("/api/yolo-tasks/summary"),
+            self.client.get("/api/yolo-tasks/classes/TOP"),
+            self.client.post("/api/yolo-tasks/snapshot", json={"role": "TOP"}),
+            self.client.get("/api/yolo-tasks/snapshot/stale/image"),
+            self.client.post(
+                "/api/yolo-tasks/save",
+                json={"snapshot_id": "stale", "marks": []},
+            ),
+            self.client.get("/api/yolo-tasks/item/stale/image"),
+            self.client.post("/api/yolo-tasks/item/stale/delete"),
+            self.client.get("/api/yolo-tasks/export?scope=pending"),
+        ]
+        for response in responses:
+            self.assertEqual(response.status_code, 409)
+            self.assertIn("без выбранной партии", response.json()["detail"])
+
+        with self.assertRaisesRegex(PermissionError, "без выбранной партии"):
+            self.server.create_yolo_snapshot(role="TOP")
+        with self.assertRaisesRegex(PermissionError, "без выбранной партии"):
+            self.server.save_yolo_snapshot_task(
+                snapshot_id="stale", marks=[],
+            )
+
+        monitor = LiveMonitor()
+        monitor.server.batch_selected = True
+        native_export = monitor.webview_api.export_yolo_tasks_zip()
+        self.assertFalse(native_export["ok"])
+        self.assertIn("без выбранной партии", native_export["error"])
+
     def test_yolo_snapshot_rejected_outside_jog_and_while_jog_busy(self):
         frame = make_clean_frame(fill=65)
         # 1) RUNNING — строго запрещено (409)

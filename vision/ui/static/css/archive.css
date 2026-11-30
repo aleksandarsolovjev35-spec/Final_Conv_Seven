@@ -1,8 +1,7 @@
 /* archive.css — выбор папки обязательного архива партий */
 
-/* Кнопка «АРХИВ» в футере — .btn .btn-archive-settings (акцентный
-   вариант задан в controls.css). Шрифт, размер и ширина — как у
-   остальных кнопок футера: отличаются только цветом. */
+/* Кнопка архива в футере — прямоугольная кнопка с одной иконкой;
+   акцентный вариант задан в controls.css, доступное имя — aria-label. */
 
 
 .archive-settings-modal {
@@ -24,7 +23,7 @@
 
 .archive-settings-dialog {
     position: relative;
-    width: min(680px, 92vw);
+    width: min(620px, 92vw);
     max-height: 88vh;
     overflow: hidden;
     display: flex;
@@ -63,9 +62,7 @@
 .archive-settings-body {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 14px 16px;
-    overflow-y: auto;
+    padding: 18px 20px;
 }
 
 .archive-settings-row {
@@ -106,45 +103,11 @@
     border-color: var(--accent);
 }
 
-.archive-settings-validation {
-    min-height: 18px;
-    color: var(--text-muted);
-    font: 600 9px var(--font-ui);
-    overflow-wrap: anywhere;
-}
-.archive-settings-validation.ok { color: var(--ok); }
-.archive-settings-validation.error { color: var(--bad); }
-
-.archive-settings-batch {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
-    gap: 8px;
-    align-items: center;
-    padding-top: 9px;
-    border-top: 1px solid var(--border);
-    color: var(--text-muted);
-    font: 700 8px var(--font-mono);
-}
-.archive-settings-batch span { white-space: nowrap; }
-.archive-settings-batch span:first-child { overflow: hidden; text-overflow: ellipsis; }
-.archive-settings-batch b { color: var(--text); margin-left: 3px; }
-.archive-settings-batch span:nth-child(3) b { color: var(--bad); }
-.archive-settings-batch span:nth-child(4) b { color: var(--warn); }
-.archive-settings-batch .archive-settings-operator {
-    grid-column: 1 / -1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.archive-settings-batch .archive-settings-retention {
-    grid-column: 1 / -1;
-    color: var(--text-muted);
-}
-
 .archive-settings-actions {
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 10px 16px;
+    padding: 10px 20px;
     border-top: 1px solid var(--border);
 }
 .archive-settings-status {
@@ -162,8 +125,6 @@
 
 @media (max-width: 600px) {
     .archive-settings-row { grid-template-columns: 1fr; gap: 4px; }
-    .archive-settings-batch { grid-template-columns: repeat(3, auto); }
-    .archive-settings-batch span:first-child { grid-column: 1 / -1; }
     .archive-settings-path-controls { flex-wrap: wrap; }
     .archive-settings-path-controls input { flex-basis: 100%; }
 }

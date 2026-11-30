@@ -57,7 +57,13 @@ function setupHotkeys() {
 
             if (inInput) return;
 
-            els.btnExit.click();
+            if (
+                !state.batchSelected
+                && els.btnExit
+                && !els.btnExit.disabled
+            ) {
+                els.btnExit.click();
+            }
             return;
         }
 
@@ -90,22 +96,28 @@ function setupHotkeys() {
 
         if (e.key === 'F5') {
             e.preventDefault();
-            els.btnStart.click();
+            if (
+                els.btnMain.dataset.command === 'start'
+                && !els.btnMain.hidden
+                && !els.btnMain.disabled
+            ) {
+                els.btnMain.click();
+            }
             return;
         }
 
         if (e.key === 'F6') {
             e.preventDefault();
-            els.btnStop.click();
+            // F6 — отдельная кнопка СТОП в левой группе футера.
+            if (!els.btnStop.disabled) els.btnStop.click();
             return;
         }
 
         if (e.key === 'F7' || e.key === 'p' || e.key === 'P') {
             e.preventDefault();
-            if (els.btnPause && !els.btnPause.classList.contains('is-hidden') && !els.btnPause.disabled) {
-                els.btnPause.click();
-            } else if (els.btnResume && !els.btnResume.classList.contains('is-hidden') && !els.btnResume.disabled) {
-                els.btnResume.click();
+            const cmd = els.btnMain.dataset.command;
+            if ((cmd === 'pause' || cmd === 'resume') && !els.btnMain.disabled) {
+                els.btnMain.click();
             }
             return;
         }

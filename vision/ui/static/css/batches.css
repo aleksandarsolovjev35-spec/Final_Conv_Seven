@@ -1,19 +1,92 @@
+#thresholds-panel {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+}
 #thresholds-panel[data-slot-mode="batches"] { max-height: none; }
-#thresholds-panel[data-slot-mode="batches"] .thresholds-view { display: none; }
 #thresholds-panel[data-slot-mode="batches"] .batches-view { flex: 1 1 auto; overflow: hidden; }
-#thresholds-panel[data-slot-mode="thresholds"] .batches-view { display: none; }
+#thresholds-panel > .batches-view,
+#thresholds-panel > .thresholds-view {
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+    transition:
+        opacity 220ms linear,
+        transform 260ms linear,
+        visibility 0s linear 0s;
+}
+#thresholds-panel[data-slot-mode="batches"] > .thresholds-view,
+#thresholds-panel[data-slot-mode="thresholds"] > .batches-view {
+    opacity: 0;
+    transform: translateY(10px);
+    visibility: hidden;
+    pointer-events: none;
+    transition-delay: 0s, 0s, 260ms;
+}
+#stats-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    border-radius: inherit;
+    transform: translateY(-101%);
+    opacity: 0;
+    pointer-events: none;
+    background: linear-gradient(180deg, #222d36 0%, var(--panel) 42%, var(--bg-2) 100%);
+    border-bottom: 2px solid var(--accent);
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.4);
+}
+
+#stats-panel.is-curtain-dropping::after {
+    opacity: 1;
+    animation: batchPanelCurtainDrop 560ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+#stats-panel.is-curtain-covered::after {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+#stats-panel.is-curtain-raising::after {
+    opacity: 1;
+    animation: batchPanelCurtainRaise 450ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes batchPanelCurtainDrop {
+    from { transform: translateY(-101%); }
+    to { transform: translateY(0); }
+}
+
+@keyframes batchPanelCurtainRaise {
+    from { transform: translateY(0); }
+    to { transform: translateY(-101%); }
+}
+
+#stats-panel.is-curtain-dropping > *,
+#stats-panel.is-curtain-covered > *,
+#stats-panel.is-curtain-raising > * {
+    pointer-events: none;
+}
+
+#stats-panel.is-curtain-dropping #thresholds-panel > .batches-view,
+#stats-panel.is-curtain-dropping #thresholds-panel > .thresholds-view,
+#stats-panel.is-curtain-covered #thresholds-panel > .batches-view,
+#stats-panel.is-curtain-covered #thresholds-panel > .thresholds-view,
+#stats-panel.is-curtain-raising #thresholds-panel > .batches-view,
+#stats-panel.is-curtain-raising #thresholds-panel > .thresholds-view {
+    transition: none !important;
+}
+
 .thresholds-view { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 5px; }
 [hidden] { display: none !important; }
 .batches-view { min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 2px; color: var(--text, #e8edf2); }
-.panel-section-title {
-    flex: 0 0 auto;
-    margin-left: 5px;
-    color: var(--text-dim);
-    font: 700 12px var(--font-ui);
-    letter-spacing: .08em;
-    text-transform: uppercase;
-}
-.batch-create { display: grid; gap: 6px; padding: 9px; margin-right: 3px; border: 1px solid var(--border, #35404c); border-radius: 8px; }
+.batch-create { display: grid; gap: 6px; padding: 9px; margin-right: 13px; border: 1px solid var(--border, #35404c); border-radius: 8px; }
 .batch-create > div { display: flex; align-items: center; gap: 7px; }
 .batch-create input {
     min-width: 0;
@@ -29,6 +102,9 @@
     min-height: 0;
     flex: 1;
     overflow-y: auto;
+    /* Reserve the scrollbar lane before overflow appears so expanding a
+       card cannot squeeze the cards or shift the panel width. */
+    scrollbar-gutter: stable;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -54,16 +130,40 @@
     border: 1px solid var(--border, #303b44);
     border-radius: var(--radius-lg, 5px);
     background: var(--panel-raised, #1c252d);
-    transition: border-color .15s ease, background .15s ease;
+    transition:
+        gap 280ms linear,
+        border-color .15s ease,
+        background .15s ease;
 }
 .batch-card.is-collapsed {
     gap: 0;
 }
+.batch-card-body {
+    display: grid;
+    grid-template-rows: 1fr;
+    min-height: 0;
+    overflow: hidden;
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+    transition:
+        grid-template-rows 280ms linear,
+        opacity 180ms linear,
+        transform 280ms linear,
+        visibility 0s linear 0s;
+}
 .batch-card.is-collapsed .batch-card-body {
-    display: none;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-8px);
+    visibility: hidden;
+    pointer-events: none;
+    transition-delay: 0s, 0s, 0s, 280ms;
 }
 .batch-card-body-inner {
     display: grid;
+    min-height: 0;
+    overflow: hidden;
     gap: 9px;
 }
 .batch-card:hover {
@@ -326,13 +426,32 @@
     display: flex;
     align-items: stretch;
     gap: 6px;
+    transition: gap 380ms cubic-bezier(0.22, 0.9, 0.28, 1);
 }
+/* В запущенной партии возврат невозможен: кнопка схлопывается, а поле
+   с названием разворачивается на её место. Никакой отдельной заглушки —
+   строка названия сама становится единственным элементом бара. */
+.stats-summary-bar[data-return-state="locked"] { gap: 0; }
 .stats-summary-header {
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
     justify-content: center;
+    transition:
+        border-color 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        background-color 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        box-shadow 380ms cubic-bezier(0.22, 0.9, 0.28, 1);
+}
+.stats-summary-bar[data-return-state="locked"] .stats-summary-header {
+    border-color: var(--ok, #72a37e);
+}
+.stats-summary-bar.is-morphing .stats-summary-header {
+    animation: nameFieldTakeover 460ms cubic-bezier(0.22, 0.9, 0.28, 1);
+}
+@keyframes nameFieldTakeover {
+    0%, 100% { box-shadow: none; }
+    38%      { box-shadow: inset 0 0 0 1px var(--ok, #72a37e); }
 }
 .stats-summary-header #active-batch-name {
     min-width: 0;
@@ -341,7 +460,7 @@
     white-space: nowrap;
 }
 .stats-back-btn {
-    flex: 0 0 auto;
+    flex: 0 0 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -349,15 +468,74 @@
     width: 36px;
     height: auto;
     padding: 0;
+    overflow: hidden;
     border: 1px solid var(--border, #303b44);
     border-radius: var(--radius, 4px);
     background: var(--panel, #182027);
     color: var(--text, #e0e5e9);
+    transform-origin: 50% 50%;
+    transition:
+        width 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        flex-basis 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        border-width 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        opacity 220ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        transform 420ms cubic-bezier(0.22, 0.9, 0.28, 1.18),
+        background-color 380ms cubic-bezier(0.22, 0.9, 0.28, 1);
+}
+.stats-back-btn svg {
+    flex: 0 0 auto;
+    transform-origin: 50% 50%;
+    transition:
+        opacity 220ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        transform 420ms cubic-bezier(0.22, 0.9, 0.28, 1.18);
+}
+.stats-summary-bar[data-return-state="locked"] .stats-back-btn {
+    width: 0;
+    flex-basis: 0;
+    border-width: 0;
+    opacity: 0;
+    transform: rotate(-100deg) scale(0.5);
+    pointer-events: none;
+}
+.stats-summary-bar[data-return-state="locked"] .stats-back-btn svg {
+    opacity: 0;
+    transform: rotate(-100deg) scale(0.4);
+}
+@media (prefers-reduced-motion: reduce) {
+    .stats-summary-bar,
+    .stats-summary-header,
+    .stats-back-btn,
+    .stats-back-btn svg { transition-duration: 120ms; }
+    .stats-summary-bar.is-morphing .stats-summary-header { animation: none; }
+    .stats-summary-bar[data-return-state="locked"] .stats-back-btn,
+    .stats-summary-bar[data-return-state="locked"] .stats-back-btn svg { transform: none; }
 }
 #thresholds-panel[data-batch-loading="true"] {
-    opacity: 0.6;
+    opacity: 0.88;
     pointer-events: none;
     cursor: progress;
-    transition: opacity 0.12s ease;
+    transition: opacity 90ms linear;
+}
+/* Pending запроса не прячет стрелку: она остаётся видимой и лишь
+   слегка приглушается, чтобы не было ощущения «элемент исчез». */
+.stats-back-btn:disabled { opacity: 0.72; }
+.stats-back-btn[aria-busy="true"] svg {
+    animation: backArrowBusy 700ms ease-in-out infinite;
+}
+@keyframes backArrowBusy {
+    0%, 100% { transform: translateX(0); }
+    50%      { transform: translateX(2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .stats-back-btn[aria-busy="true"] svg { animation: none; }
+    .batch-card,
+    .batch-card-body,
+    #thresholds-panel > .batches-view,
+    #thresholds-panel > .thresholds-view { transition-duration: 1ms; }
+    #stats-panel.is-curtain-dropping::after,
+    #stats-panel.is-curtain-raising::after { animation-duration: 1ms; }
+    .batch-card.is-collapsed .batch-card-body,
+    #thresholds-panel[data-slot-mode="batches"] > .thresholds-view,
+    #thresholds-panel[data-slot-mode="thresholds"] > .batches-view { transition-delay: 0s; }
 }
 @media (max-height: 800px) { .batches-view { gap: 6px; padding: 0 2px; } }

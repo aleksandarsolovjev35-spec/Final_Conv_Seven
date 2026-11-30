@@ -29,8 +29,13 @@ async function fetchBoot() {
         if (state.bootInterval) { clearInterval(state.bootInterval); state.bootInterval = null; }
         console.log('[BOOT] Backend ready, waiting for UI data...');
         if (els.splashProgress) els.splashProgress.style.width = '100%';
+        // Все стартовые данные запрашиваются параллельно, пока сплэш
+        // ещё закрывает интерфейс: статус, камеры, партии, архив, оператор.
         startStatusPolling();
         fetchCameras();
+        if (typeof refreshBatches === 'function') refreshBatches();
+        if (typeof fetchArchiveSettings === 'function') fetchArchiveSettings();
+        if (typeof fetchOperatorDetails === 'function') fetchOperatorDetails();
     }
 }
 
@@ -43,6 +48,8 @@ function checkUiReady() {
     const previewsReady = typeof cameraPreviewsReady === 'function' && cameraPreviewsReady();
     const ready = state.statusReceived
         && state.jogReceived
+        && state.batchListRendered
+        && state.thresholdsRendered
         && state.cameras.length > 0
         && state.currentCamera !== null
         && framesReady
@@ -53,6 +60,8 @@ function checkUiReady() {
             console.warn('[UI] Ready timeout after boot — showing UI anyway.', {
                 statusReceived: state.statusReceived,
                 jogReceived: state.jogReceived,
+                batchListRendered: state.batchListRendered,
+                thresholdsRendered: state.thresholdsRendered,
                 cameras: state.cameras.length,
                 currentCamera: state.currentCamera,
                 missingFrames: typeof cameraRolesMissingFrames === 'function'
@@ -71,6 +80,8 @@ function updateSplashWaitingMessage() {
     const missing = [];
     if (!state.statusReceived) missing.push('состояние системы');
     if (!state.jogReceived) missing.push('ручное управление');
+    if (!state.batchListRendered) missing.push('список партий');
+    if (!state.thresholdsRendered) missing.push('пороги правил');
     if (state.cameras.length === 0) missing.push('список камер');
     if (state.currentCamera === null) missing.push('выбор камеры');
 
@@ -111,6 +122,17 @@ function revealUi() {
             if (els.splash) els.splash.classList.add('is-hidden');
             if (els.main) els.main.classList.remove('is-hidden');
             state.splashActive = false;
+            if (typeof applyButtonsForState === 'function') {
+                applyButtonsForState(
+                    state.lineState,
+                    state.serverExitRequested,
+                    state.backendControls,
+                );
+            }
+            if (typeof updateArchiveButton === 'function') updateArchiveButton();
+            if (typeof updateYoloFeedbackButtons === 'function') {
+                updateYoloFeedbackButtons();
+            }
             applyMainCameraSource();
             if (typeof updateOperatorStatus === 'function') {
                 updateOperatorStatus({
@@ -123,6 +145,6 @@ function revealUi() {
             }
             // После показа UI — сразу синхронизируем скролл порогов
             if (typeof thresholdsSyncScroll === 'function') requestAnimationFrame(() => thresholdsSyncScroll());
-        }, 400);
-    }, 200);
+        }, 180);
+    }, 40);
 }

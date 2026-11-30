@@ -903,7 +903,6 @@ class YoloFeedbackStore:
             frame_counters: dict[str, int] = {}
 
             for folder, meta in selected:
-                task_id = str(meta["task_id"])
                 role = str(meta.get("camera_role") or "UNKNOWN")
                 clean_path = os.path.join(folder, "clean.jpg")
                 hint_path = os.path.join(folder, "hint.jpg")

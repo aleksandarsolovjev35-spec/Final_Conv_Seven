@@ -8,18 +8,6 @@
     padding: 8px 14px 9px;
     min-height: 78px;
 }
-.process-line-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-.process-line-title {
-    color: var(--text-dim);
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.9px;
-}
 .production-line-wrapper {
     position: relative;
     margin-top: 6px;
@@ -149,7 +137,7 @@
 }
 
 /* Right-column containment: колонка не прокручивается целиком.
-   Переменная по высоте зона — только «Пороги правил» со своим ползунком. */
+   Переменная по высоте зона — только панель порогов со своим ползунком. */
 .stats-panel {
     position: relative;
     isolation: isolate;
@@ -179,18 +167,14 @@
 }
 
 /* ─── Заголовки панелей: равное расстояние от верха/низа ───────────
-   Все надписи блоков выровнены по центру вертикали (flex center)
-   с одинаковым min-height, чтобы визуально стояли на одном уровне. */
-.process-line-head,
-.thresholds-head,
+   Подписи-заголовки панелей линии, параметров и порогов убраны;
+   оставшиеся заголовки выровнены по центру вертикали. */
 .jog-header,
 .history {
     min-height: 16px;
 }
-.process-line-title,
 .history-title,
 .process-phase-title,
-.thresholds-title,
 .jog-title {
     display: flex;
     align-items: center;
@@ -200,7 +184,6 @@
 /* ─── Carriage stencil: final process-line model ──────────────────────
    This is a single carriage wall, not nine status cards.  The only labels
    are below the apertures; the apertures themselves never get a route state. */
-.process-line-head { justify-content: center; }
 .line-position-labels { margin-top: 4px; }
 /* One .line-token-piece per aperture.  A piece is a clipped view of one
    continuous body behind the wall, not a second framed cell. */

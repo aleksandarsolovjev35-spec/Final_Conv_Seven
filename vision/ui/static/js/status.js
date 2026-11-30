@@ -233,22 +233,137 @@ function processStageForPhase(phase) {
     return PROCESS_STAGE_ORDER.find(stage => PROCESS_STAGE_PHASES[stage].has(phase)) || null;
 }
 
-function updateProcessStageTrack(stage, lineState) {
-    const track = els.processStageTrack || document.getElementById('process-stage-track');
-    if (!track) return;
-    const activeState = String(lineState || 'IDLE').toUpperCase();
-    track.classList.toggle('is-paused', activeState === 'PAUSED');
-    track.dataset.lineState = activeState;
-    const resetTrack = !stage && ['IDLE', 'STOPPED', 'OFFLINE'].includes(activeState);
-    const effectiveStage = stage || (resetTrack ? null : (track.dataset.activeStage || null));
-    track.dataset.activeStage = effectiveStage || '';
-    const activeIndex = PROCESS_STAGE_ORDER.indexOf(effectiveStage);
-    track.querySelectorAll('[data-process-stage]').forEach(node => {
-        const nodeStage = String(node.dataset.processStage || '').toUpperCase();
-        const nodeIndex = PROCESS_STAGE_ORDER.indexOf(nodeStage);
-        node.classList.toggle('is-active', nodeStage === effectiveStage);
-        node.classList.toggle('is-done', activeIndex >= 0 && nodeIndex >= 0 && nodeIndex < activeIndex);
-    });
+// ─── Барабан статуса: настоящая прокрутка ленты надписей ─────────────
+// Внутри окна .process-phase-label лежит лента из ячеек высотой ровно в
+// одно окно. Каждая смена статуса физически двигает ленту вниз: прежняя
+// надпись уходит за нижнюю кромку, промежуточные проскальзывают мимо,
+// следующая приходит сверху и «досаживается» на место. Быстрые смены фаз
+// складываются в очередь, поэтому барабан не дёргается и не отстаёт.
+const PHASE_REEL_BASE_MS = 620;
+const PHASE_REEL_MIN_MS = 320;
+const PHASE_REEL_MAX_QUEUE = 3;
+
+const _phaseReel = {
+    current: null,
+    queue: [],
+    history: [],
+    busy: false,
+    token: 0,
+};
+
+function phaseReelParts() {
+    return {
+        label: els.processPhaseLabel || document.getElementById('process-phase-label'),
+        reel: els.processPhaseReel || document.getElementById('process-phase-reel'),
+        announce: els.processPhaseAnnounce || document.getElementById('process-phase-announce'),
+    };
+}
+
+function phaseReelCell(text, spinning) {
+    const cell = document.createElement('div');
+    cell.className = spinning ? 'process-phase-cell is-spin' : 'process-phase-cell';
+    const textNode = document.createElement('span');
+    textNode.className = 'process-phase-cell-text';
+    textNode.textContent = normalizeDisplayText(text);
+    cell.appendChild(textNode);
+    return cell;
+}
+
+function phaseReelLand(reel, text, announce) {
+    reel.classList.remove('is-rolling');
+    reel.style.removeProperty('--reel-offset');
+    reel.style.removeProperty('--reel-duration');
+    reel.style.transform = 'translateY(0)';
+    reel.replaceChildren(phaseReelCell(text, false));
+    if (announce) setIfChanged(announce, text);
+}
+
+function phaseReelPlayNext() {
+    const drum = _phaseReel;
+    const { label, reel, announce } = phaseReelParts();
+    if (!label || !reel) { drum.busy = false; return; }
+    if (drum.current === null) {
+        const first = reel.querySelector('.process-phase-cell-text');
+        drum.current = first ? first.textContent : '—';
+    }
+    if (!drum.queue.length) { drum.busy = false; return; }
+    const next = drum.queue.shift();
+    if (next === drum.current) { phaseReelPlayNext(); return; }
+    drum.busy = true;
+
+    const reduceMotion = typeof window !== 'undefined' && window.matchMedia
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+        drum.history.push(drum.current);
+        if (drum.history.length > 2) drum.history.shift();
+        drum.current = next;
+        phaseReelLand(reel, next, announce);
+        drum.busy = false;
+        phaseReelPlayNext();
+        return;
+    }
+
+    // При накопившейся очереди крутим коротко и без промежуточных ячеек,
+    // чтобы лента успевала за фазами по 100..300 мс.
+    const spinCells = drum.queue.length ? [] : drum.history.slice(-2).reverse();
+    // Сверху вниз: первая ячейка — новый статус, последняя — текущий.
+    // Стартуем с отрицательного смещения, поэтому в окне видна именно
+    // последняя ячейка; лента опускается к нулю и приводит новую сверху.
+    const texts = [next, ...spinCells, drum.current];
+    reel.replaceChildren(...texts.map((text, index) =>
+        phaseReelCell(text, index > 0 && index < texts.length - 1)));
+    const firstCell = reel.firstElementChild;
+    const measured = firstCell ? firstCell.getBoundingClientRect().height : 0;
+    const cellHeight = measured > 0 ? measured : 34;
+    const distance = (texts.length - 1) * cellHeight;
+    const duration = Math.max(
+        PHASE_REEL_MIN_MS,
+        Math.round(PHASE_REEL_BASE_MS / (1 + drum.queue.length * 0.5)),
+    );
+    reel.style.setProperty('--reel-offset', `-${distance}px`);
+    reel.style.setProperty('--reel-duration', `${duration}ms`);
+    reel.style.transform = `translateY(-${distance}px)`;
+    void reel.offsetWidth;                  // перезапуск CSS-анимации
+    reel.classList.add('is-rolling');
+
+    const token = ++drum.token;
+    let finished = false;
+    let fallback = null;
+    const finish = () => {
+        if (finished || token !== drum.token) return;
+        finished = true;
+        if (fallback !== null) clearTimeout(fallback);
+        reel.removeEventListener('animationend', onEnd);
+        drum.history.push(drum.current);
+        if (drum.history.length > 2) drum.history.shift();
+        drum.current = next;
+        phaseReelLand(reel, next, announce);
+        drum.busy = false;
+        phaseReelPlayNext();
+    };
+    const onEnd = (event) => {
+        if (!event || event.target === reel) finish();
+    };
+    reel.addEventListener('animationend', onEnd);
+    fallback = setTimeout(finish, duration + 140);
+}
+
+function rollPhaseReel(label) {
+    const drum = _phaseReel;
+    if (drum.current === null) {
+        const { reel } = phaseReelParts();
+        const first = reel && reel.querySelector('.process-phase-cell-text');
+        drum.current = first ? first.textContent : '—';
+    }
+    const latest = drum.queue.length
+        ? drum.queue[drum.queue.length - 1]
+        : drum.current;
+    if (label === latest) return;
+    drum.queue.push(label);
+    if (drum.queue.length > PHASE_REEL_MAX_QUEUE) {
+        drum.queue.splice(0, drum.queue.length - PHASE_REEL_MAX_QUEUE);
+    }
+    if (!drum.busy) phaseReelPlayNext();
 }
 
 function updateProcessPhaseLabel(lineState, process = {}) {
@@ -262,31 +377,12 @@ function updateProcessPhaseLabel(lineState, process = {}) {
     const label = hasProcessPhase
         ? (mappedLabel || processLabel || phase.replace(/_/g, ' '))
         : lineStateLabel(activeState);
-    const detailParts = [];
-    if (processLabel && processLabel !== label) detailParts.push(processLabel);
-    if (process.part_id != null) detailParts.push(`КОРПУС \u2116\u00a0${process.part_id}`);
-    const captureRoles = Array.isArray(process.capture_roles) ? process.capture_roles : [];
-    if (captureRoles.length && isInspectionDisplayPhase(phase)) {
-        detailParts.push(`КАМЕР: ${captureRoles.length}`);
-    }
-    if (!detailParts.length && hasProcessPhase && (mappedLabel || processLabel)) {
-        detailParts.push(mappedLabel || processLabel);
-    }
-    const detail = detailParts.join(' · ') || lineStateLabel(activeState);
     const processStep = process.step != null ? process.step : null;
-    if (phaseEl.dataset.slotText !== label) {
-        phaseEl.dataset.slotText = label;
-        phaseEl.classList.remove('is-slot-rolling');
-        void phaseEl.offsetWidth;
-        phaseEl.classList.add('is-slot-rolling');
-    }
-    setIfChanged(phaseEl, label);
+    rollPhaseReel(label);
     if (els.processPhaseStep && processStep !== null) setIfChanged(els.processPhaseStep, `ШАГ ${processStep}`);
     phaseEl.dataset.lineState = activeState;
     phaseEl.dataset.processPhase = phase;
-    phaseEl.title = detail;
     phaseEl.style.opacity = '1';
-    updateProcessStageTrack(processStageForPhase(phase), activeState);
     if (activeState === 'FAULT' || activeState === 'OFFLINE') phaseEl.style.color = 'var(--bad)';
     else if (activeState === 'PAUSED' || activeState === 'STOPPING') phaseEl.style.color = 'var(--warn)';
     else if (processStageForPhase(phase) === 'CAPTURE' || processStageForPhase(phase) === 'SETTLE') phaseEl.style.color = 'var(--warn)';
@@ -309,6 +405,13 @@ function updateLineStatus(ls) {
     updateInspectionTimings(ls);
     state.backendControls = ls.controls || {};
     applyButtonsForState(lineState, exitRequested, state.backendControls);
+    // Состояние линии изменилось: синхронизируем morph кнопки возврата
+    // сразу, не дожидаясь следующего опроса /api/batches.
+    if (typeof syncBatchManagementButtons === 'function') {
+        syncBatchManagementButtons();
+    } else if (typeof syncActiveBatchReturn === 'function') {
+        syncActiveBatchReturn();
+    }
     updateViewModeControls();
 
     setIfChanged(els.statTotal, ls.total || 0);
@@ -575,7 +678,7 @@ function updateLineCells(lineParts, process = {}) {
                 piece.style.left = targetLeft;
             }
             piece.textContent = `\u2116\u00a0${token.id}`;
-            piece.title = `Корпус \u2116\u00a0${token.id} · ${categoryLabel(token.category)}`;
+            piece.setAttribute('aria-label', `Корпус \u2116\u00a0${token.id} · ${categoryLabel(token.category)}`);
             nextPieces.push(piece);
         }
         token.pieces.forEach(piece => { if (!nextPieces.includes(piece)) piece.remove(); });

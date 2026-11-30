@@ -17,12 +17,13 @@ function archiveSettingsEditable() {
 }
 
 function archiveSettingsVisible() {
-    // Сервисные настройки хранения показываются только на остановленной
-    // линии: в IDLE/STOPPED. При работе, паузе, остановке линии и аварии
-    // группа «АРХИВ» скрывается, чтобы не занимать место и не отвлекать.
+    // Сервисные настройки хранения показываются только вне выбранной
+    // партии и на остановленной линии. Во время работы, при выбранной
+    // партии и в аварии группа скрывается, освобождая место в футере.
     return (
         !state.splashActive
         && !state.offline
+        && !state.batchSelected
         && ['IDLE', 'STOPPED'].includes(state.lineState)
     );
 }
@@ -32,7 +33,13 @@ function updateArchiveButton() {
     if (!button) return;
     const visible = archiveSettingsVisible();
     const group = els.archiveSettingsGroup;
-    if (group) group.classList.toggle('is-hidden', !visible);
+    if (group) {
+        if (typeof setFooterActionVisibility === 'function') {
+            setFooterActionVisibility(group, visible);
+        } else {
+            group.classList.toggle('is-hidden', !visible);
+        }
+    }
     button.disabled = !visible || !archiveSettingsEditable() || archiveSettingsBusy;
 }
 
@@ -50,38 +57,11 @@ function renderArchiveSettings(data, preserveForm = false) {
     archiveSettingsData = data;
     updateArchiveButton();
 
+    // В настройках архива редактируется только корневая папка партий.
     if (!preserveForm) {
         if (els.archiveRootPath) els.archiveRootPath.value = data.root_path || '';
         archiveSettingsDirty = false;
     }
-
-    const validation = data.validation || {};
-    if (els.archiveSettingsValidation) {
-        if (validation.writable) {
-            els.archiveSettingsValidation.className = 'archive-settings-validation ok';
-            const free = validation.free_mb == null ? '' : ` · свободно ${validation.free_mb} МБ`;
-            setIfChanged(els.archiveSettingsValidation, `Папка доступна${free}`);
-        } else if (validation.error) {
-            els.archiveSettingsValidation.className = 'archive-settings-validation error';
-            setIfChanged(els.archiveSettingsValidation, validation.error);
-        }
-    }
-
-    const stats = data.batch_stats || {};
-    setIfChanged(els.archiveBatchId, data.batch_id || '—');
-    setIfChanged(els.archiveBatchGood, stats.good || 0);
-    setIfChanged(els.archiveBatchBad, stats.bad || 0);
-    setIfChanged(els.archiveBatchCleanup, stats.cleanup || 0);
-    setIfChanged(
-        els.archiveBatchOperator,
-        data.operator || state.operatorName || '—',
-    );
-    // В открытой партии изображения хранятся только для последних
-    // корпусов; картинки старших корпусов удаляются при появлении нового.
-    setIfChanged(
-        els.archiveBatchRetained,
-        data.retained_parts || 10,
-    );
 }
 
 function updateArchiveStatus(data) {

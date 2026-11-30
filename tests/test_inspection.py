@@ -2,7 +2,7 @@
 
 Оборудование и нейросети заменяются дублёрами; кадры — синтетическими
 numpy-массивами. Проверяется полный путь детали: кадры -> модели ->
-правила -> разметка -> архив (meta.json, batch.json, stats, ZIP).
+правила -> разметка -> единый batch.json, кадры, stats и ZIP.
 """
 
 from __future__ import annotations
@@ -11,6 +11,9 @@ import json
 import os
 import tempfile
 import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -267,7 +270,9 @@ class PartArchiveTest(unittest.TestCase):
         kwargs.setdefault("batch_id", "batch_test")
         return PartArchive(**kwargs)
 
-    def store_and_finalize(self, archive, part_id=1, category="GOOD"):
+    def store_and_finalize(
+        self, archive, part_id=1, category="GOOD", extra=None,
+    ):
         archive.store_frames(
             part_id,
             raw_frames={"TOP": make_frame()},
@@ -276,29 +281,42 @@ class PartArchiveTest(unittest.TestCase):
         )
         return archive.finalize(
             part_id, category, decision="none", defects=[], step=3,
+            extra=extra,
         )
 
-    def test_finalize_writes_files(self):
+    def test_finalize_writes_images_and_one_manifest(self):
         archive = self.make_archive()
         folder = self.store_and_finalize(archive)
         self.assertTrue(folder)
-        self.assertTrue(os.path.exists(os.path.join(folder, "meta.json")))
+        self.assertFalse(os.path.exists(os.path.join(folder, "meta.json")))
         self.assertTrue(os.path.exists(os.path.join(folder, "TOP.jpg")))
         self.assertTrue(os.path.exists(os.path.join(folder, "TOP_raw.jpg")))
         self.assertTrue(os.path.exists(os.path.join(folder, "TOP_debug.jpg")))
+        json_files = [
+            path for path in Path(archive.batch_folder).rglob("*.json")
+            if path.is_file()
+        ]
+        self.assertEqual(json_files, [Path(archive.batch_folder) / "batch.json"])
 
-    def test_meta_json_content(self):
+    def test_batch_manifest_contains_full_part_metadata(self):
         archive = self.make_archive()
-        folder = self.store_and_finalize(archive, part_id=7, category="BAD")
-        with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
-            meta = json.load(f)
+        self.store_and_finalize(
+            archive, part_id=7, category="BAD",
+            extra={"aborted": True, "abort_reason": "test"},
+        )
+        manifest = self._load_manifest(archive)
+        self.assertEqual(len(manifest["parts"]), 1)
+        meta = manifest["parts"][0]
         self.assertEqual(meta["part_id"], 7)
         self.assertEqual(meta["category"], "BAD")
         self.assertEqual(meta["category_label"], "БРАК")
         self.assertEqual(meta["defects"], [])
         self.assertEqual(meta["step"], 3)
-        self.assertEqual(meta["schema_version"], 2)
+        self.assertEqual(meta["schema_version"], 3)
         self.assertEqual(meta["requested_category"], "BAD")
+        self.assertEqual(meta["batch_id"], "batch_test")
+        self.assertTrue(meta["aborted"])
+        self.assertEqual(meta["abort_reason"], "test")
 
     def test_stats_and_manifest(self):
         archive = self.make_archive()
@@ -314,6 +332,31 @@ class PartArchiveTest(unittest.TestCase):
             manifest = json.load(f)
         self.assertEqual(manifest["status"], "OPEN")
         self.assertEqual(len(manifest["parts"]), 2)
+
+    def test_operator_stats_are_cached_until_parts_or_operators_change(self):
+        archive = self.make_archive(operator="Иванов Иван Иванович")
+        self.store_and_finalize(archive, part_id=1, category="GOOD")
+        breakdown = archive.operator_breakdown
+
+        with mock.patch.object(
+            archive, "operator_breakdown", wraps=breakdown,
+        ) as calculate:
+            first = archive.operator_stats()
+            second = archive.operator_stats()
+            self.assertEqual(first, second)
+            calculate.assert_called_once()
+
+            self.store_and_finalize(archive, part_id=2, category="BAD")
+            archive.operator_stats()
+            self.assertEqual(calculate.call_count, 2)
+
+            archive.operators.append("Петров Пётр Петрович")
+            updated = archive.operator_stats()
+            self.assertEqual(calculate.call_count, 3)
+            self.assertIn(
+                "Петров Пётр Петрович",
+                [entry["operator"] for entry in updated],
+            )
 
     def test_unknown_category_normalised_to_bad(self):
         archive = self.make_archive()
@@ -353,22 +396,23 @@ class PartArchiveTest(unittest.TestCase):
         for part_id in range(1, 13):
             self.store_and_finalize(archive, part_id=part_id)
 
-        # Папки и метаданные остаются для всех корпусов партии.
+        # Изображения разбиты по деталям, метаданные лежат в одном batch.json.
         self.assertEqual(len(self._part_folders(archive)), 12)
         for part_id in (1, 2, 12):
             info = archive.get_part_info(part_id)
             self.assertIsNotNone(info)
-            self.assertTrue(os.path.exists(
+            self.assertEqual(info["meta"]["part_id"], part_id)
+            self.assertFalse(os.path.exists(
                 os.path.join(info["folder"], "meta.json"),
             ))
 
-        # Изображения остаются только для последних десяти корпусов.
+        # Изображения остаются только для последних десяти деталей.
         for part_id in (1, 2):
             self.assertEqual(archive.get_part_images(part_id), {})
         images = archive.get_part_images(12)
         self.assertEqual(set(images["TOP"]), {"raw", "raw_overlay", "debug"})
 
-        # Статистика партии и манифест не трогаются.
+        # Статистика партии и полные метаданные всех деталей не трогаются.
         self.assertEqual(archive.stats["total"], 12)
         self.assertEqual(archive._batch_stats["total"], 12)
         manifest = self._load_manifest(archive)
@@ -376,7 +420,13 @@ class PartArchiveTest(unittest.TestCase):
             [item["part_id"] for item in manifest["parts"]],
             list(range(1, 13)),
         )
+        self.assertEqual(manifest["parts"][0]["defects"], [])
+        self.assertEqual(manifest["parts"][0]["step"], 3)
         self.assertEqual(manifest["counts"]["total"], 12)
+        self.assertEqual(
+            [path.name for path in Path(archive.batch_folder).rglob("*.json")],
+            ["batch.json"],
+        )
 
     def test_retention_limit_is_configurable(self):
         archive = self.make_archive(retained_parts=3)
@@ -391,21 +441,53 @@ class PartArchiveTest(unittest.TestCase):
             os.path.join(archive.get_part_info(4)["folder"], "TOP.jpg"),
         ))
 
-    def test_retention_applies_on_resume(self):
+    def test_retention_applies_on_resume_and_migrates_legacy_metadata(self):
         archive = self.make_archive()
         for part_id in range(1, 13):
             self.store_and_finalize(archive, part_id=part_id)
 
+        # Имитируем старый OPEN-архив: короткие записи в batch.json и
+        # отдельный meta.json внутри каждой папки детали.
+        manifest = self._load_manifest(archive)
+        legacy_parts = []
+        for item in manifest["parts"]:
+            part_folder = Path(archive.batch_folder) / item["folder"]
+            (part_folder / "meta.json").write_text(
+                json.dumps(item), encoding="utf-8",
+            )
+            legacy_parts.append({
+                key: item[key]
+                for key in (
+                    "part_id", "category", "decision", "operator", "folder", "time",
+                )
+            })
+        manifest["schema_version"] = 2
+        manifest["parts"] = legacy_parts
+        Path(archive.batch_folder, "batch.json").write_text(
+            json.dumps(manifest), encoding="utf-8",
+        )
+
         resumed = PartArchive.resume(self.root, "batch_test")
-        # Метаданные всех корпусов перечитаны, изображения — последних десяти.
+        # Метаданные всех деталей консолидированы, изображения — последних десяти.
         self.assertEqual(len(self._part_folders(resumed)), 12)
         for part_id in (1, 2):
             self.assertIsNotNone(resumed.get_part_info(part_id))
             self.assertEqual(resumed.get_part_images(part_id), {})
+            self.assertFalse(os.path.exists(os.path.join(
+                resumed.get_part_info(part_id)["folder"], "meta.json",
+            )))
         self.assertIsNotNone(resumed.get_part_info(12))
         self.assertTrue(os.path.exists(
             os.path.join(resumed.get_part_info(12)["folder"], "TOP.jpg"),
         ))
+        manifest = self._load_manifest(resumed)
+        self.assertEqual(manifest["schema_version"], 3)
+        self.assertEqual(len(manifest["parts"]), 12)
+        self.assertEqual(manifest["parts"][0]["step"], 3)
+        self.assertEqual(
+            [path.name for path in Path(resumed.batch_folder).rglob("*.json")],
+            ["batch.json"],
+        )
         # Накопительные счётчики партии переносятся из манифеста.
         self.assertEqual(resumed._batch_stats["total"], 12)
         self.assertEqual(resumed.next_part_id, 13)
@@ -444,14 +526,55 @@ class PartArchiveTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "недоступна"):
             PartArchive.validate_root(blocked)
 
-    def test_compress_creates_zip(self):
+    def test_compress_creates_zip_with_only_batch_metadata(self):
         archive = self.make_archive()
         self.store_and_finalize(archive)
         zip_path = archive.compress()
         self.assertTrue(zip_path)
         self.assertTrue(os.path.exists(zip_path))
         self.assertFalse(os.path.exists(archive.batch_folder))
-        self.assertTrue(zipfile_has(zip_path, "GOOD/part_0001/meta.json"))
+        self.assertEqual(zipfile_members(zip_path), ["batch.json"])
+        with zipfile.ZipFile(zip_path) as zipped:
+            manifest = json.loads(zipped.read("batch.json"))
+        self.assertEqual(len(manifest["parts"]), 1)
+        self.assertEqual(manifest["parts"][0]["part_id"], 1)
+
+    def test_compress_zip_contains_only_manifest_even_with_extra_files(self):
+        archive = self.make_archive()
+        self.store_and_finalize(archive)
+        extra_path = Path(archive.batch_folder) / "unexpected.txt"
+        extra_path.write_text("must not be sent", encoding="utf-8")
+
+        zip_path = archive.compress()
+
+        self.assertTrue(zip_path)
+        self.assertEqual(zipfile_members(zip_path), ["batch.json"])
+        self.assertFalse(os.path.exists(archive.batch_folder))
+
+    def test_compress_failure_preserves_open_batch_and_images(self):
+        archive = self.make_archive()
+        self.store_and_finalize(archive)
+        image_path = Path(archive.get_part_info(1)["folder"]) / "TOP.jpg"
+        zip_path = archive.batch_folder + ".zip"
+        original_replace = os.replace
+
+        def fail_install_zip(source, destination):
+            if os.fspath(destination) == zip_path:
+                raise OSError("simulated disk failure")
+            return original_replace(source, destination)
+
+        with mock.patch(
+            "inspection.part_archive.os.replace",
+            side_effect=fail_install_zip,
+        ):
+            self.assertIsNone(archive.compress())
+
+        self.assertTrue(image_path.is_file())
+        self.assertFalse(os.path.exists(zip_path))
+        manifest = self._load_manifest(archive)
+        self.assertEqual(manifest["status"], "OPEN")
+        resumed = PartArchive.resume(self.root, "batch_test")
+        self.assertIn("TOP", resumed.get_part_images(1))
 
     def test_compress_empty_batch(self):
         archive = self.make_archive()
@@ -462,9 +585,9 @@ class PartArchiveTest(unittest.TestCase):
         self.store_and_finalize(archive)
         zip_path = archive.compress()
         self.assertTrue(zip_path)
-        # В закрытый архив идут метаданные, а изображения удаляются.
-        self.assertTrue(zipfile_has(zip_path, "GOOD/part_0001/meta.json"))
+        self.assertEqual(zipfile_members(zip_path), ["batch.json"])
         for member in (
+            "GOOD/part_0001/meta.json",
             "GOOD/part_0001/TOP.jpg",
             "GOOD/part_0001/TOP_raw.jpg",
             "GOOD/part_0001/TOP_debug.jpg",
@@ -477,11 +600,13 @@ class PartArchiveTest(unittest.TestCase):
             self.store_and_finalize(archive, part_id=part_id)
         zip_path = archive.close_batch()
         self.assertTrue(zip_path)
-        # Метаданные всех корпусов и статистика остаются, картинок нет.
-        for part_id in (1, 2, 12):
-            self.assertTrue(zipfile_has(
-                zip_path, f"GOOD/part_{part_id:04d}/meta.json",
-            ))
+        # В ZIP остаётся один манифест со всеми 12 деталями, без изображений.
+        self.assertEqual(zipfile_members(zip_path), ["batch.json"])
+        with zipfile.ZipFile(zip_path) as zipped:
+            manifest = json.loads(zipped.read("batch.json"))
+        self.assertEqual(len(manifest["parts"]), 12)
+        self.assertEqual(manifest["counts"]["total"], 12)
+        self.assertEqual(manifest["parts"][0]["defects"], [])
         self.assertFalse(zipfile_has(zip_path, "GOOD/part_0012/TOP.jpg"))
         self.assertFalse(zipfile_has(zip_path, "GOOD/part_0001/TOP_debug.jpg"))
         with open(os.path.join(self.root, "stats.json"),
@@ -512,9 +637,13 @@ class PartArchiveTest(unittest.TestCase):
 
 
 def zipfile_has(zip_path, member):
-    import zipfile
     with zipfile.ZipFile(zip_path) as archive:
         return member in archive.namelist()
+
+
+def zipfile_members(zip_path):
+    with zipfile.ZipFile(zip_path) as archive:
+        return archive.namelist()
 
 
 if __name__ == "__main__":

@@ -23,6 +23,11 @@ class LiveMonitorApi:
 
     def export_yolo_tasks_zip(self, scope: str = "pending"):
         """Сохранить ZIP с кадрами для разметчика YOLO через системный диалог."""
+        if self.monitor.server.batch_selected:
+            return {
+                "ok": False,
+                "error": "Функции YOLO доступны только без выбранной партии",
+            }
         window = self.monitor._webview_window
         if window is None:
             return {"ok": False, "error": "Окно интерфейса ещё не готово"}

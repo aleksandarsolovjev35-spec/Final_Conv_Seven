@@ -166,6 +166,9 @@ class UIServer:
         self._latest_stream_jpeg: dict = {}
 
         self.lock = threading.Lock()
+        # Serializes batch selection with START/EXIT/selected-frame analysis.
+        # The lock belongs to the single uvicorn event loop for this server.
+        self.batch_workflow_lock = asyncio.Lock()
 
         self.app = FastAPI(title="Роботехнический комплекс конвейерного типа 7")
 
@@ -610,13 +613,14 @@ class UIServer:
         return " ".join(str(value or "").split()).casefold()
 
     def list_batches(self):
-        """Return every batch of the archive, including foreign ones.
+        """Return open, resumable batches, including those owned by others.
 
         Партии общие для всех операторов линии: разделения на «мои» и
-        «чужие» нет, список показывает все партии, включая созданные другим
-        пользователем, чтобы их можно было продолжить. Для каждой партии
-        возвращается ``owner`` (создатель партии) и ``operator_stats`` —
-        сколько деталей провёл каждый оператор.
+        «чужие» нет. В интерфейсном списке остаются только открытые партии,
+        которые ещё можно продолжить; закрытые архивы сохраняются на диске
+        и доступны механизму отправки аналитику. Для каждой открытой партии
+        возвращается ``owner`` (создатель) и ``operator_stats`` — сколько
+        деталей провёл каждый оператор.
         """
         from inspection.part_archive import PartArchive
 
@@ -625,6 +629,8 @@ class UIServer:
             return []
         result = []
         for batch in PartArchive.list_batches(root):
+            if batch.get("status") != "OPEN" or batch.get("zipped"):
+                continue
             item = dict(batch)
             item["owner"] = item.get("created_by") or item.get("operator", "")
             result.append(item)
@@ -754,7 +760,12 @@ class UIServer:
                 raise RuntimeError("Партия не найдена или уже закрыта")
             archive = PartArchive.resume(root, batch_id)
         from json_sender import send_batch_json
-        archive.close_batch(sender=send_batch_json)
+        result = archive.close_batch(sender=send_batch_json)
+        batch_stats = getattr(archive, "_batch_stats", {}) or {}
+        if int(batch_stats.get("total", 0) or 0) > 0 and result is None:
+            raise RuntimeError(
+                "Не удалось сжать партию; она оставлена открытой для повтора"
+            )
         self.batch_selected = False
         self.batch_root_folder = archive.root_folder
         self._notify_archive_changed(None)
@@ -935,7 +946,11 @@ class UIServer:
         from inspection.yolo_feedback import YoloFeedbackStore
 
         archive = self.archive
-        root = getattr(archive, "root_folder", None) or "archive"
+        root = (
+            getattr(archive, "root_folder", None)
+            or self.batch_root_folder
+            or "archive"
+        )
         with self.lock:
             store = self.yolo_store
         if store is None:
@@ -971,9 +986,15 @@ class UIServer:
             raise ValueError(f"Неизвестная роль камеры: {role}")
 
         with self.lock:
+            batch_selected = bool(self.batch_selected)
             live_frame = self.frames.get(norm_role)
             current_dets = list(self.vision_results.get(norm_role) or [])
             ls = dict(self.line_status or {})
+
+        if batch_selected:
+            raise PermissionError(
+                "Функции YOLO доступны только без выбранной партии"
+            )
 
         line_state = str(ls.get("state") or "IDLE").upper()
         jog_info = ls.get("jog") if isinstance(ls.get("jog"), dict) else {}
@@ -1089,8 +1110,13 @@ class UIServer:
         comment: str = "",
     ) -> dict:
         with self.lock:
+            batch_selected = bool(self.batch_selected)
             snap = self._yolo_snapshots.get(str(snapshot_id or ""))
             ls = dict(self.line_status or {})
+        if batch_selected:
+            raise PermissionError(
+                "Функции YOLO доступны только без выбранной партии"
+            )
         line_state = str(ls.get("state") or "IDLE").upper()
         jog_info = ls.get("jog") if isinstance(ls.get("jog"), dict) else {}
         if (

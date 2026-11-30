@@ -18,12 +18,15 @@ def setup_archive_routes(app, server):
 
         images = server.archive.get_part_images(part_id)
 
-        meta = {}
-        meta_path = os.path.join(info["folder"], "meta.json")
-        if os.path.exists(meta_path):
-            import json
-            with open(meta_path, encoding="utf-8") as f:
-                meta = json.load(f)
+        meta = info.get("meta")
+        if not isinstance(meta, dict):
+            # Legacy OPEN batches kept one meta.json beside every detail's images.
+            meta = {}
+            meta_path = os.path.join(info["folder"], "meta.json")
+            if os.path.exists(meta_path):
+                import json
+                with open(meta_path, encoding="utf-8") as f:
+                    meta = json.load(f)
 
         sorted_role_names = server._sort_by_order(list(images.keys()))
 

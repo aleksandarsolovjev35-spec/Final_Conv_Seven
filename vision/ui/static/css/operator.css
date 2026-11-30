@@ -1,36 +1,50 @@
-/* operator.css — вход оператора по ФИО и индикация в футере */
+/* operator.css — вход оператора по ФИО и индикация в правой панели */
 
-/* ─── Блок оператора в футере (виден на протяжении всей работы) ──── */
-
-.footer-operator {
-    flex: 0 1 auto;
+/* Статус оператора находится в правой панели над полем ID новой партии. */
+.right-panel-operator {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
-    gap: 8px;
+    width: 100%;
     min-width: 0;
 }
 
+/* При выбранной партии плашка становится первым блоком правой колонки. */
+#stats-panel.has-selected-batch > #operator-status-group {
+    order: -1;
+}
+
+/* Мягкая полноширинная плашка: имя центрировано, иконка — в своей ячейке. */
 .operator-chip {
+    position: relative;
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
-    gap: 8px;
+    width: 100%;
     min-width: 0;
+    height: 44px;
+    padding: 4px 8px;
+    background: var(--panel-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    color: var(--text);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+    transition: border-color 150ms var(--ease), background-color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 
 .operator-chip-name {
-    display: inline-flex;
-    align-items: center;
-    height: 40px;
-    max-width: 280px;
-    padding: 0 14px;
-    background: var(--bg-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    display: block;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    padding: 0 42px;
     color: var(--text);
     font-family: var(--font-ui);
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.2px;
+    text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -38,17 +52,70 @@
 
 .operator-chip-name.is-empty {
     color: var(--warn);
-    border-color: var(--warn);
 }
 
-#operator-change-btn {
-    height: 40px;
-    padding: 0 14px;
+/* Чип сам является целью для смены оператора: отдельной кнопки больше нет. */
+.operator-chip.is-interactive {
+    cursor: pointer;
+}
+
+.operator-chip.is-interactive:hover {
+    border-color: var(--accent);
+    background: var(--panel-hover);
+}
+
+.operator-chip.is-interactive:hover .operator-chip-icon {
+    border-color: var(--accent);
+    background: var(--bg-2);
+}
+
+/* У открытой партии рамка скрывается, но размер строки не меняется. */
+.operator-chip.has-open-batch,
+.operator-chip.is-interactive.has-open-batch:hover {
+    border-color: transparent;
+}
+
+.operator-chip.is-interactive:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--accent);
+}
+
+.operator-chip-icon {
+    position: absolute;
+    top: 50%;
+    left: 6px;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    padding: 6px;
+    color: var(--accent);
+    background: var(--bg-1);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transform: translateY(-50%);
+    transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
 }
 
 @media (max-width: 1180px) {
+    .operator-chip {
+        height: 42px;
+    }
+
     .operator-chip-name {
-        max-width: 190px;
+        padding-inline: 36px;
+        font-size: 11px;
+    }
+
+    .operator-chip-icon {
+        left: 5px;
+        width: 28px;
+        height: 28px;
+        padding: 5px;
     }
 }
 
@@ -95,6 +162,10 @@
     border-bottom: 1px solid var(--border);
 }
 
+.operator-modal.is-switch-mode .operator-head {
+    align-items: center;
+}
+
 .operator-head-titles {
     display: flex;
     flex-direction: column;
@@ -124,6 +195,17 @@
     --btn-color: var(--text-dim);
     --btn-invert: var(--bad);
     --btn-focus: var(--bad);
+}
+
+.operator-cross-icon {
+    display: block;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    pointer-events: none;
 }
 
 .operator-body {
@@ -194,7 +276,6 @@
     gap: 5px;
     max-height: 196px;
     overflow-y: auto;
-    padding-right: 2px;
 }
 
 .operator-saved-list::-webkit-scrollbar {
@@ -242,8 +323,8 @@
     flex: 0 0 auto;
     width: 34px;
     height: 34px;
-    --btn-color: var(--text-muted);
-    --btn-border: var(--border);
+    --btn-color: var(--text-dim);
+    --btn-border: var(--border-strong);
     --btn-invert: var(--bad);
     --btn-focus: var(--bad);
 }
@@ -263,8 +344,6 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding-top: 6px;
-    border-top: 1px solid var(--border);
 }
 
 #operator-exit-btn {

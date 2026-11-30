@@ -27,23 +27,12 @@ function updateJogModeSwitchUI() {
     if (els.jogPanel) {
         els.jogPanel.querySelectorAll('.jog-hold-btn').forEach(btn => {
             const forward = btn.dataset.direction === '+';
-            if (isStep) {
-                btn.title = forward
-                    ? 'Сдвинуть ленту на 1 шаг вперёд'
-                    : 'Сдвинуть ленту на 1 шаг назад';
-                btn.setAttribute(
-                    'aria-label',
-                    forward ? 'Шаг ленты вперёд' : 'Шаг ленты назад',
-                );
-            } else {
-                btn.title = forward
-                    ? 'Удерживайте для движения вперёд'
-                    : 'Удерживайте для движения назад';
-                btn.setAttribute(
-                    'aria-label',
-                    forward ? 'Двигать ленту вперёд' : 'Двигать ленту назад',
-                );
-            }
+            btn.setAttribute(
+                'aria-label',
+                isStep
+                    ? (forward ? 'Шаг ленты вперёд' : 'Шаг ленты назад')
+                    : (forward ? 'Двигать ленту вперёд' : 'Двигать ленту назад'),
+            );
         });
     }
 }
@@ -164,7 +153,7 @@ function jogUiAvailable() {
 function applyLiveBadge(active) {
     if (!els.modeBadge) return;
     els.modeBadge.classList.remove(
-        'is-faded', 'mode-live', 'mode-analysis', 'mode-static',
+        'is-faded', 'mode-analysis', 'mode-static',
     );
     // Даже «АНАЛИЗ» появляется только когда соответствующий кадр уже
     // заменил изображение в окне: до этого остаётся бейдж предыдущего кадра.
@@ -177,8 +166,8 @@ function applyLiveBadge(active) {
     // Не меняем надпись заранее: во время загрузки нового кадра она должна
     // описывать предыдущий, ещё действительно видимый кадр.
     if (state.displayedFrameKind === 'live') {
-        els.modeBadge.textContent = `ПОТОК · ${formatFrameRate(state.liveFps)}`;
-        els.modeBadge.classList.add('mode-live');
+        els.modeBadge.textContent = '';
+        els.modeBadge.classList.add('is-faded');
         return;
     }
     if (state.displayedFrameKind === 'static') {

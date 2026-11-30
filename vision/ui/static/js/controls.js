@@ -3,7 +3,190 @@
 
 // ─── Buttons ─────────────────────────────────────────────────
 
-function applyButtonsForState(lineState, exitRequested, controls = {}) {
+const CONTROL_LABELS = {
+    start: 'ПУСК',
+    pause: 'ПАУЗА',
+    resume: 'ПРОДОЛЖИТЬ',
+    stop: 'СТОП',
+    exit: 'ВЫХОД',
+};
+const CONTROL_GLYPHS = {
+    start: 'glyph-start',
+    pause: 'glyph-pause',
+    resume: 'glyph-resume',
+    stop: 'glyph-stop',
+};
+const CONTROL_MORPH_DURATION_MS = 460;
+const CONTROL_ENTRANCE_DURATION_MS = 360;
+const CONTROL_DISMISS_DURATION_MS = 320;
+const FOOTER_ACTION_ENTER_DURATION_MS = 360;
+const FOOTER_ACTION_LEAVE_DURATION_MS = 320;
+let stopRevealTimer = null;
+let stopRetractTimer = null;
+
+// Отдельный СТОП в футере доступен только во время активного цикла.
+function cycleStopAvailable(lineState = state.lineState) {
+    return lineState === 'RUNNING' || lineState === 'PAUSED';
+}
+
+function reducedMotionRequested() {
+    return typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function controlMorphDurationMs() {
+    return reducedMotionRequested() ? 0 : CONTROL_MORPH_DURATION_MS;
+}
+
+function controlEntranceDurationMs() {
+    return reducedMotionRequested() ? 0 : CONTROL_ENTRANCE_DURATION_MS;
+}
+
+function controlDismissDurationMs() {
+    return reducedMotionRequested() ? 0 : CONTROL_DISMISS_DURATION_MS;
+}
+
+function cancelStopReveal() {
+    if (stopRevealTimer !== null) clearTimeout(stopRevealTimer);
+    stopRevealTimer = null;
+}
+
+function cancelStopRetract() {
+    if (stopRetractTimer !== null) clearTimeout(stopRetractTimer);
+    stopRetractTimer = null;
+}
+
+function scheduleStopRevealAfterPauseMorph(duration = controlMorphDurationMs()) {
+    cancelStopReveal();
+    stopRevealTimer = setTimeout(() => {
+        stopRevealTimer = null;
+        if (!state.batchSelected || !cycleStopAvailable(state.lineState)) return;
+        applyButtonsForState(
+            state.lineState,
+            state.serverExitRequested,
+            state.backendControls,
+        );
+    }, duration);
+}
+
+function scheduleStopRetractAfterStartMorph(duration = controlMorphDurationMs()) {
+    cancelStopRetract();
+    stopRetractTimer = setTimeout(() => {
+        stopRetractTimer = null;
+        if (!state.batchSelected || cycleStopAvailable(state.lineState)) return;
+        applyButtonsForState(
+            state.lineState,
+            state.serverExitRequested,
+            state.backendControls,
+        );
+    }, duration);
+}
+
+function cancelControlEntrance(btn) {
+    if (!btn) return;
+    if (btn._entranceTimer !== null && btn._entranceTimer !== undefined) {
+        clearTimeout(btn._entranceTimer);
+    }
+    btn._entranceTimer = null;
+    btn.classList.remove('is-appearing');
+}
+
+function animateControlEntrance(btn) {
+    if (!btn) return;
+    cancelControlEntrance(btn);
+    void btn.offsetWidth;
+    btn.classList.add('is-appearing');
+    btn._entranceTimer = setTimeout(() => {
+        btn.classList.remove('is-appearing');
+        btn._entranceTimer = null;
+    }, controlEntranceDurationMs());
+}
+
+function cancelControlDismiss(btn) {
+    if (!btn) return;
+    if (btn._dismissTimer !== null && btn._dismissTimer !== undefined) {
+        clearTimeout(btn._dismissTimer);
+    }
+    btn._dismissTimer = null;
+    btn.classList.remove('is-disappearing');
+}
+
+function animateControlDismiss(btn, onComplete) {
+    if (!btn) return;
+    cancelControlDismiss(btn);
+    void btn.offsetWidth;
+    btn.classList.add('is-disappearing');
+    btn._dismissTimer = setTimeout(() => {
+        btn._dismissTimer = null;
+        btn.classList.remove('is-disappearing');
+        if (typeof onComplete === 'function') onComplete();
+    }, controlDismissDurationMs());
+}
+
+function setFooterActionVisibility(group, visible) {
+    if (!group) return;
+    const hidden = group.classList.contains('is-hidden');
+    const entering = group.classList.contains('is-entering');
+    const leaving = group.classList.contains('is-leaving');
+    if (visible && !hidden && !leaving) return;
+    if (!visible && ((hidden && !entering) || leaving)) return;
+
+    const timer = group._footerActionTimer;
+    if (timer !== null && timer !== undefined) clearTimeout(timer);
+    group._footerActionTimer = null;
+
+    if (visible) {
+        group.classList.remove('is-hidden', 'is-leaving', 'is-entering');
+        group.removeAttribute('aria-hidden');
+        void group.offsetWidth;
+        group.classList.add('is-entering');
+        group._footerActionTimer = setTimeout(() => {
+            group._footerActionTimer = null;
+            group.classList.remove('is-entering');
+        }, reducedMotionRequested() ? 0 : FOOTER_ACTION_ENTER_DURATION_MS);
+        return;
+    }
+
+    if (hidden && !entering) return;
+    group.setAttribute('aria-hidden', 'true');
+    group.classList.remove('is-entering', 'is-leaving');
+    void group.offsetWidth;
+    group.classList.add('is-leaving');
+    group._footerActionTimer = setTimeout(() => {
+        group._footerActionTimer = null;
+        if (!group.classList.contains('is-leaving')) return;
+        group.classList.remove('is-leaving');
+        group.classList.add('is-hidden');
+    }, reducedMotionRequested() ? 0 : FOOTER_ACTION_LEAVE_DURATION_MS);
+}
+
+// Плавное превращение: команда, имя и активный глиф меняются вместе,
+// короткая анимация подчёркивает сам переход, а не подмену кнопки.
+function setControlCommand(btn, command, label, glyph = command, animate = true) {
+    if (!btn) return;
+    if (btn.dataset.command !== command) {
+        clearTimeout(btn._morphTimer);
+        btn.dataset.command = command;
+        btn.classList.remove('is-switching');
+        if (animate) {
+            void btn.offsetWidth;
+            btn.classList.add('is-switching');
+            btn._morphTimer = setTimeout(
+                () => btn.classList.remove('is-switching'), controlMorphDurationMs(),
+            );
+        } else {
+            btn._morphTimer = null;
+        }
+    }
+    btn.setAttribute('aria-label', label);
+    const activeId = CONTROL_GLYPHS[glyph] || '';
+    btn.querySelectorAll('.control-glyph').forEach(el => {
+        el.classList.toggle('is-active', el.id === activeId);
+    });
+}
+
+function applyButtonsForState(lineState, _exitRequested, controls = {}) {
     const offline = state.offline || lineState === 'OFFLINE';
     const pending = state.controlPending;
     const lockSettings = offline || pending || !['IDLE', 'STOPPED'].includes(lineState);
@@ -11,82 +194,154 @@ function applyButtonsForState(lineState, exitRequested, controls = {}) {
         const slider = document.getElementById(id);
         if (slider && lockSettings) slider.disabled = true;
     });
-    const startVisible = (
-        (lineState === 'IDLE' || lineState === 'STOPPED')
-        && !exitRequested
+
+    const stopAvailable = cycleStopAvailable(lineState);
+    const hasSelectedBatch = state.batchSelected === true;
+    const hideCycleControls = !hasSelectedBatch;
+    const wasMainHidden = Boolean(
+        els.btnMain?.hidden || els.btnMain?.classList.contains('is-hidden')
     );
-    const stopVisible = (lineState === 'RUNNING' || lineState === 'PAUSED');
-    const pauseVisible = lineState === 'RUNNING' && !exitRequested;
-    const resumeVisible = lineState === 'PAUSED' && !exitRequested;
-    const exitText = (
-        lineState === 'FAULT'
-        || (exitRequested && lineState === 'STOPPING')
-    ) ? 'ПРИНУДИТЕЛЬНЫЙ ВЫХОД' : 'ВЫХОД';
+    const wasMainDisappearing = Boolean(
+        els.btnMain?.classList.contains('is-disappearing')
+    );
+    const animateMainEntrance = hasSelectedBatch
+        && (wasMainHidden || wasMainDisappearing);
+    if (hasSelectedBatch) cancelControlDismiss(els.btnMain);
 
-    if (els.btnStart) {
-        els.btnStart.classList.toggle('is-hidden', !startVisible);
-        const batchLocked = (
-            !state.batchSelected && startVisible && !pending && !offline
-        );
-        els.btnStart.disabled = (
-            !startVisible
-            || pending
-            || offline
-            || (!batchLocked && (
-                controls.start !== true
-                || !state.operatorName
-                || !state.batchSelected
-            ))
-        );
-        els.btnStart.setAttribute(
-            'aria-disabled', String(els.btnStart.disabled || batchLocked),
-        );
-        els.btnStart.classList.toggle('is-batch-locked', batchLocked);
-        const lockIcon = document.getElementById('start-lock-icon');
-        if (lockIcon) lockIcon.classList.toggle('is-hidden', !batchLocked);
-        const startLabel = document.getElementById('start-label');
-        if (startLabel) startLabel.classList.toggle('is-hidden', batchLocked);
+    const mainCommand = lineState === 'RUNNING' ? 'pause'
+        : lineState === 'PAUSED' ? 'resume'
+        : 'start';
+    const previousMainCommand = els.btnMain?.dataset.command;
+    const stopWasVisible = ['visible', 'retracting'].includes(
+        els.btnStop?.dataset.stopState,
+    );
+
+    if (!hasSelectedBatch) {
+        cancelStopReveal();
+        cancelStopRetract();
+    } else if (stopAvailable) {
+        cancelStopRetract();
+    } else {
+        cancelStopReveal();
     }
 
-    if (els.btnPause) {
-        els.btnPause.classList.toggle('is-hidden', !pauseVisible);
-        els.btnPause.disabled = (
-            !pauseVisible
-            || controls.pause !== true
-            || pending
-            || offline
-        );
+    const mainTransitionDuration = animateMainEntrance
+        ? controlEntranceDurationMs()
+        : controlMorphDurationMs();
+    if (
+        hasSelectedBatch
+        && stopAvailable
+        && (
+            animateMainEntrance
+            || (previousMainCommand === 'start' && mainCommand === 'pause')
+        )
+    ) {
+        scheduleStopRevealAfterPauseMorph(mainTransitionDuration);
+    }
+    if (
+        hasSelectedBatch
+        && !stopAvailable
+        && ['pause', 'resume'].includes(previousMainCommand)
+        && mainCommand === 'start'
+        && stopWasVisible
+    ) {
+        scheduleStopRetractAfterStartMorph(mainTransitionDuration);
     }
 
-    if (els.btnResume) {
-        els.btnResume.classList.toggle('is-hidden', !resumeVisible);
-        els.btnResume.disabled = (
-            !resumeVisible
-            || controls.resume !== true
+    // Без выбранной партии все команды цикла скрыты; выбор партии
+    // открывает главную кнопку короткой анимацией появления.
+    const hideMainControl = hideCycleControls;
+
+    if (els.btnMain) {
+        els.btnMain.classList.toggle('btn-warn', mainCommand === 'pause');
+        els.btnMain.classList.toggle('btn-ok', mainCommand !== 'pause');
+        setControlCommand(
+            els.btnMain,
+            mainCommand,
+            CONTROL_LABELS[mainCommand],
+            mainCommand,
+            !wasMainHidden && !wasMainDisappearing && !hideMainControl,
+        );
+
+        if (hideMainControl) {
+            cancelControlEntrance(els.btnMain);
+            els.btnMain.setAttribute('aria-hidden', 'true');
+            els.btnMain.setAttribute('tabindex', '-1');
+            if (wasMainHidden) {
+                cancelControlDismiss(els.btnMain);
+                els.btnMain.hidden = true;
+                els.btnMain.classList.add('is-hidden');
+            } else {
+                els.btnMain.hidden = false;
+                els.btnMain.classList.remove('is-hidden');
+                if (!els.btnMain.classList.contains('is-disappearing')) {
+                    animateControlDismiss(els.btnMain, () => {
+                        if (!state.batchSelected) {
+                            els.btnMain.hidden = true;
+                            els.btnMain.classList.add('is-hidden');
+                        }
+                    });
+                }
+            }
+        } else {
+            cancelControlDismiss(els.btnMain);
+            els.btnMain.hidden = false;
+            els.btnMain.classList.remove('is-hidden');
+            els.btnMain.removeAttribute('aria-hidden');
+            els.btnMain.removeAttribute('tabindex');
+            if (animateMainEntrance) animateControlEntrance(els.btnMain);
+        }
+
+        els.btnMain.disabled = (
+            hideMainControl
             || pending
             || offline
+            || controls[mainCommand] !== true
+            || !state.operatorName
+            || !hasSelectedBatch
         );
+        els.btnMain.setAttribute('aria-disabled', String(els.btnMain.disabled));
     }
 
     if (els.btnStop) {
-        els.btnStop.classList.toggle('is-hidden', !stopVisible);
-        els.btnStop.disabled = (
-            !stopVisible
-            || controls.stop !== true
-            || pending
-            || offline
+        setControlCommand(els.btnStop, 'stop', CONTROL_LABELS.stop, 'stop');
+        const stopEnabled = (
+            hasSelectedBatch
+            && stopAvailable
+            && controls.stop === true
+            && !pending
+            && !offline
         );
+        const stopVisualState = !hasSelectedBatch
+            ? 'hidden'
+            : stopRevealTimer !== null ? 'behind'
+            : stopRetractTimer !== null ? 'retracting'
+            : stopAvailable ? 'visible' : 'behind';
+        els.btnStop.hidden = hideCycleControls;
+        els.btnStop.classList.toggle('is-hidden', hideCycleControls);
+        els.btnStop.dataset.stopState = stopVisualState;
+        if (hideCycleControls || stopVisualState === 'behind') {
+            els.btnStop.setAttribute('aria-hidden', 'true');
+            els.btnStop.setAttribute('tabindex', '-1');
+        } else {
+            els.btnStop.removeAttribute('aria-hidden');
+            els.btnStop.removeAttribute('tabindex');
+        }
+        els.btnStop.disabled = !stopEnabled;
+        els.btnStop.setAttribute('aria-disabled', String(!stopEnabled));
     }
 
     if (els.btnExit) {
-        els.btnExit.classList.remove('is-hidden');
-        els.btnExit.textContent = exitText;
-        els.btnExit.className = 'btn btn-exit';
+        const exitVisible = !hasSelectedBatch && !state.splashActive;
+        setFooterActionVisibility(els.btnExit, exitVisible);
+        els.btnExit.setAttribute('aria-label', CONTROL_LABELS.exit);
         els.btnExit.disabled = (
-            controls.exit !== true
+            !exitVisible
+            || controls.exit !== true
             || pending
             || offline
         );
+        els.btnExit.setAttribute('aria-disabled', String(els.btnExit.disabled));
     }
 }
 
@@ -98,6 +353,7 @@ function flashButton(btn) {
 
 async function submitControl(path) {
     if (state.controlPending || state.offline) return null;
+    if (path === '/api/exit' && state.batchSelected) return null;
     const isStart = path === '/api/start';
     let result = null;
     state.controlPending = true;
@@ -165,13 +421,8 @@ function updateRangeFill(slider) {
 }
 
 function formatConveyorSpeed(percent) {
-    // В компактной строке показываем главное — проценты. Точная скорость
-    // в шаг/с остаётся в подсказке (title) ползунка.
+    // В компактной строке показываем проценты от максимума.
     return `${Math.round(percent)} %`;
-}
-
-function conveyorSpeedTitle(speed) {
-    return `${Math.round(speed).toLocaleString('ru-RU')} шаг/с`;
 }
 
 function updateConveyorSpeed(ls) {
@@ -193,9 +444,6 @@ function updateConveyorSpeed(ls) {
     slider.value = String(percent);
     updateRangeFill(slider);
     output.textContent = formatConveyorSpeed(percent);
-    const speedText = conveyorSpeedTitle(ls.conveyor_speed);
-    output.title = speedText;
-    slider.title = speedText;
 }
 
 // ─── Паузы инспекции ─────────────────────────────────────────
@@ -248,9 +496,6 @@ function setupButtons() {
             const percent = Number(speedSlider.value);
             const output = document.getElementById('conveyor-speed-value');
             output.textContent = formatConveyorSpeed(percent);
-            const speedText = conveyorSpeedTitle(conveyorPercentToSpeed(percent));
-            output.title = speedText;
-            speedSlider.title = speedText;
             updateRangeFill(speedSlider);
         });
         speedSlider.addEventListener('change', async () => {
@@ -310,52 +555,21 @@ function setupButtons() {
         });
     }
 
-    els.btnStart.addEventListener('click', async () => {
-        if (els.btnStart.classList.contains('is-hidden')) return;
-        if (els.btnStart.classList.contains('is-batch-locked')) {
-            els.btnStart.classList.remove('is-lock-shake');
-            void els.btnStart.offsetWidth;
-            els.btnStart.classList.add('is-lock-shake');
-            clearTimeout(els.btnStart._lockShakeTimer);
-            els.btnStart._lockShakeTimer = setTimeout(
-                () => els.btnStart.classList.remove('is-lock-shake'),
-                280,
-            );
-            return;
-        }
-        if (els.btnStart.disabled) return;
-        flashButton(els.btnStart);
-        await submitControl('/api/start');
+    els.btnMain.addEventListener('click', async () => {
+        if (els.btnMain.disabled) return;
+        const command = els.btnMain.dataset.command;
+        flashButton(els.btnMain);
+        await submitControl('/api/' + command);
     });
 
-    if (els.btnPause) {
-        els.btnPause.addEventListener('click', async () => {
-            if (els.btnPause.classList.contains('is-hidden')
-                || els.btnPause.disabled) return;
-            flashButton(els.btnPause);
-            await submitControl('/api/pause');
-        });
-    }
-
-    if (els.btnResume) {
-        els.btnResume.addEventListener('click', async () => {
-            if (els.btnResume.classList.contains('is-hidden')
-                || els.btnResume.disabled) return;
-            flashButton(els.btnResume);
-            await submitControl('/api/resume');
-        });
-    }
-
     els.btnStop.addEventListener('click', async () => {
-        if (els.btnStop.classList.contains('is-hidden')
-            || els.btnStop.disabled) return;
+        if (els.btnStop.disabled) return;
         flashButton(els.btnStop);
-        await submitControl('/api/stop');
+        await submitControl('/api/' + els.btnStop.dataset.command);
     });
 
     els.btnExit.addEventListener('click', async () => {
-        if (els.btnExit.classList.contains('is-hidden')
-            || els.btnExit.disabled) return;
+        if (els.btnExit.disabled || state.batchSelected) return;
         flashButton(els.btnExit);
         await submitControl('/api/exit');
     });

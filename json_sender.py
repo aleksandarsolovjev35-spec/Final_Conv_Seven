@@ -37,7 +37,35 @@ BATCHES_ROOT = Path(r"C:\Users\user\Desktop\conveyor_three\archive")
 TARGET_JSON_NAME = "batch.json"
 
 # Локальная папка-очередь: переживает выключенный ПК аналитика.
-LOCAL_QUEUE_DIR = Path(r"C:\Users\User\Desktop\Protocols\json")
+# Для Windows сохраняем прежнее место; POSIX получает каталог пользователя,
+# чтобы путь вида C:\\... не создавал папку в корне репозитория.
+LEGACY_LOCAL_QUEUE_DIR = Path(r"C:\Users\User\Desktop\Protocols\json")
+
+
+def _default_local_queue_dir(
+    *,
+    platform: str | None = None,
+    environ: dict[str, str] | None = None,
+    home: Path | str | None = None,
+) -> Path:
+    env = os.environ if environ is None else environ
+    configured = str(env.get("CONVEYOR_JSON_QUEUE_DIR") or "").strip()
+    if configured:
+        return Path(configured).expanduser()
+
+    if (platform or os.name) == "nt":
+        return LEGACY_LOCAL_QUEUE_DIR
+
+    home_dir = Path(home).expanduser() if home is not None else Path.home()
+    data_home = Path(
+        env.get("XDG_DATA_HOME") or (home_dir / ".local" / "share")
+    ).expanduser()
+    if not data_home.is_absolute():
+        data_home = home_dir / data_home
+    return data_home / "conveyor_three" / "Protocols" / "json"
+
+
+LOCAL_QUEUE_DIR = _default_local_queue_dir()
 
 # Сетевой диск ПК аналитика.
 REMOTE_ROOT = Path("Z:/")
@@ -128,9 +156,23 @@ def send_batch_json(
     return send_json_to_analytics(local_json_path, remote_root)
 
 
+def _local_queue_dirs(queue_dir: Path | str | None = None) -> list[Path]:
+    """Возвращает активную очередь и существующую очередь со старого пути."""
+    primary = Path(queue_dir) if queue_dir is not None else LOCAL_QUEUE_DIR
+    result = [primary]
+    if (
+        queue_dir is None
+        and LEGACY_LOCAL_QUEUE_DIR != primary
+        and LEGACY_LOCAL_QUEUE_DIR.is_dir()
+    ):
+        # Не бросаем манифесты, накопленные до смены пути очереди.
+        result.append(LEGACY_LOCAL_QUEUE_DIR)
+    return result
+
+
 def sync_local_queue(
     *,
-    queue_dir: Path | str = LOCAL_QUEUE_DIR,
+    queue_dir: Path | str | None = None,
     remote_root: Path | str = REMOTE_ROOT,
 ) -> int:
     """Догружает все ``batch.json`` из локальной очереди на ПК аналитика.
@@ -138,10 +180,21 @@ def sync_local_queue(
     Возвращает число доставленных файлов. Очередь не создаётся: раз её
     нет -- догружать нечего.
     """
-    queue_dir = Path(queue_dir)
-    if not queue_dir.is_dir():
-        return 0
-    json_files = sorted(queue_dir.rglob(TARGET_JSON_NAME))
+    queue_dirs = _local_queue_dirs(queue_dir)
+    # Queue migration can leave the same batch ID in both the current and
+    # legacy roots. Since delivery overwrites the analytics copy, the current
+    # queue must win instead of an older legacy file sorted later by path.
+    json_files = []
+    seen_batch_ids = set()
+    for directory in queue_dirs:
+        if not directory.is_dir():
+            continue
+        for json_file in sorted(directory.rglob(TARGET_JSON_NAME)):
+            batch_id = json_file.parent.name
+            if batch_id in seen_batch_ids:
+                continue
+            seen_batch_ids.add(batch_id)
+            json_files.append(json_file)
     if not json_files:
         return 0
     if not is_remote_available(remote_root):
@@ -158,7 +211,7 @@ def sync_local_queue(
 def scan_and_send_all_batches(
     batches_root=None,
     *,
-    queue_dir: Path | str = LOCAL_QUEUE_DIR,
+    queue_dir: Path | str | None = None,
     remote_root: Path | str = REMOTE_ROOT,
 ) -> int:
     """Поставить в очередь и отправить ``batch.json`` всех партий архива.
@@ -170,6 +223,7 @@ def scan_and_send_all_batches(
     доставленных файлов: недоступность ПК аналитика не ошибка, копии
     остаются в очереди и уйдут при следующем старте программы.
     """
+    queue_root = LOCAL_QUEUE_DIR if queue_dir is None else Path(queue_dir)
     root = Path(batches_root) if batches_root is not None else BATCHES_ROOT
     if not root.is_dir():
         print(f"[JSON] Папка архива не найдена: {root}")
@@ -186,9 +240,11 @@ def scan_and_send_all_batches(
                 manifest = json.load(stream)
         except (OSError, ValueError):
             continue
+        if not isinstance(manifest, dict):
+            continue
         if str(manifest.get("status", "OPEN")).upper() != "CLOSED":
             continue
-        copy_json_to_local_queue(batch_dir, json_path, queue_dir)
+        copy_json_to_local_queue(batch_dir, json_path, queue_root)
     return sync_local_queue(queue_dir=queue_dir, remote_root=remote_root)
 
 

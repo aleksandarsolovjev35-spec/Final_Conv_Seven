@@ -16,13 +16,14 @@ function isOperatorModalMandatory() {
     return isOperatorModalOpen() && !state.operatorName;
 }
 
-function operatorSwitchVisible() {
-    return (
-        !state.splashActive
+// Чип доступен и для первичного входа, если оператор ещё не выбран.
+function operatorChipInteractive() {
+    const safeState = !state.splashActive
         && !state.offline
-        && ['IDLE', 'STOPPED'].includes(state.lineState)
-        && !!state.operatorName
-        && state.operatorEditable === true
+        && ['IDLE', 'STOPPED'].includes(state.lineState);
+    return safeState && (
+        !state.operatorName
+        || (state.operatorEditable === true && !!state.operatorName)
     );
 }
 
@@ -33,29 +34,42 @@ function setOperatorError(message) {
     els.operatorError.classList.toggle('is-hidden', !text);
 }
 
-function renderOperatorFooter() {
+function renderOperatorChip() {
     const nameEl = els.operatorCurrentName;
     const chipEl = els.operatorChip;
-    const changeBtn = els.operatorChangeBtn;
     const hasOperator = !!state.operatorName;
+    const interactive = operatorChipInteractive() && !operatorBusy;
+    const hasOpenBatch = state.batchSelected === true;
 
     if (nameEl) {
         setIfChanged(nameEl, hasOperator ? state.operatorName : 'НЕ ВЫБРАН');
         nameEl.classList.toggle('is-empty', !hasOperator);
-        nameEl.title = hasOperator
-            ? `Оператор партии: ${state.operatorName}`
-            : 'Необходимо указать ФИО оператора';
     }
     if (chipEl) {
-        chipEl.title = hasOperator
-            ? `Оператор партии: ${state.operatorName}`
-            : 'Необходимо указать ФИО оператора';
+        chipEl.classList.toggle('has-open-batch', hasOpenBatch);
+        chipEl.setAttribute(
+            'aria-label',
+            hasOperator
+                ? `Оператор партии: ${state.operatorName}. Нажмите для смены`
+                : 'Оператор не выбран. Нажмите для входа',
+        );
+        chipEl.classList.toggle('is-interactive', interactive);
+        chipEl.setAttribute('aria-disabled', String(!interactive));
+        chipEl.tabIndex = interactive ? 0 : -1;
     }
-    if (changeBtn) {
-        const visible = operatorSwitchVisible();
-        changeBtn.classList.toggle('is-hidden', !visible);
-        changeBtn.disabled = !visible || operatorBusy;
-    }
+}
+
+function createOperatorCrossIcon() {
+    const svgNamespace = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(svgNamespace, 'svg');
+    icon.setAttribute('class', 'operator-cross-icon');
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+
+    const path = document.createElementNS(svgNamespace, 'path');
+    path.setAttribute('d', 'M4 4l8 8M12 4l-8 8');
+    icon.appendChild(path);
+    return icon;
 }
 
 function renderSavedOperatorsList() {
@@ -85,7 +99,7 @@ function renderSavedOperatorsList() {
         if (currentInput && fio.toLowerCase() === currentInput) {
             pickBtn.classList.add('is-selected');
         }
-        pickBtn.title = `Выбрать: ${fio} (двойной клик — быстрый вход)`;
+        pickBtn.setAttribute('aria-label', `Выбрать: ${fio} (двойной клик — быстрый вход)`);
         const label = document.createElement('span');
         label.textContent = fio;
         pickBtn.appendChild(label);
@@ -113,9 +127,8 @@ function renderSavedOperatorsList() {
         const removeBtn = document.createElement('button');
         removeBtn.type = 'button';
         removeBtn.className = 'btn btn-icon operator-saved-remove';
-        removeBtn.title = `Удалить «${fio}» из сохранённых`;
         removeBtn.setAttribute('aria-label', `Удалить ${fio}`);
-        removeBtn.textContent = '\u00d7';
+        removeBtn.appendChild(createOperatorCrossIcon());
         removeBtn.disabled = operatorBusy;
         removeBtn.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -131,6 +144,9 @@ function renderSavedOperatorsList() {
 function applyOperatorModalMode(mode) {
     operatorModalMode = mode;
     const mandatory = (mode === 'login' || !state.operatorName);
+    if (els.operatorModal) {
+        els.operatorModal.classList.toggle('is-switch-mode', !mandatory);
+    }
     if (els.operatorModalTitle) {
         setIfChanged(
             els.operatorModalTitle,
@@ -142,8 +158,9 @@ function applyOperatorModalMode(mode) {
             els.operatorModalSubtitle,
             mandatory
                 ? 'Введите своё ФИО или выберите пользователя для текущей партии'
-                : 'Укажите ФИО оператора (доступно до начала текущей партии)',
+                : '',
         );
+        els.operatorModalSubtitle.classList.toggle('is-hidden', !mandatory);
     }
     if (els.operatorModalClose) {
         els.operatorModalClose.classList.toggle('is-hidden', mandatory);
@@ -183,7 +200,7 @@ async function fetchOperatorDetails() {
         state.operatorEditable = data.editable;
     }
     renderSavedOperatorsList();
-    renderOperatorFooter();
+    renderOperatorChip();
 }
 
 function openOperatorModal(mode = 'login') {
@@ -218,7 +235,7 @@ function ensureOperatorLoginBeforeWork() {
 
 function updateOperatorStatus(data) {
     if (!data || typeof data !== 'object') {
-        renderOperatorFooter();
+        renderOperatorChip();
         return;
     }
     const incomingName = typeof data.name === 'string' ? data.name : '';
@@ -227,7 +244,7 @@ function updateOperatorStatus(data) {
     state.operatorName = incomingName;
     state.operatorEditable = editable;
 
-    renderOperatorFooter();
+    renderOperatorChip();
 
     if (prevName !== incomingName && typeof applyButtonsForState === 'function') {
         applyButtonsForState(
@@ -289,7 +306,7 @@ async function submitOperatorLogin(event) {
         if (Array.isArray(info.operators)) {
             operatorSavedUsers = info.operators;
         }
-        renderOperatorFooter();
+        renderOperatorChip();
         closeOperatorModal(true);
         if (previousName !== state.operatorName) {
             if (typeof updateBatchStatus === 'function') {
@@ -315,7 +332,7 @@ async function submitOperatorLogin(event) {
             if (isOperatorModalOpen()) els.operatorFioInput.focus();
         }
         renderSavedOperatorsList();
-        renderOperatorFooter();
+        renderOperatorChip();
     }
 }
 
@@ -346,10 +363,16 @@ function setupOperatorControls() {
             renderSavedOperatorsList();
         });
     }
-    if (els.operatorChangeBtn) {
-        els.operatorChangeBtn.addEventListener('click', () => {
-            if (!operatorSwitchVisible() || operatorBusy) return;
-            openOperatorModal('switch');
+    if (els.operatorChip) {
+        const openFromChip = () => {
+            if (!operatorChipInteractive() || operatorBusy) return;
+            openOperatorModal(state.operatorName ? 'switch' : 'login');
+        };
+        els.operatorChip.addEventListener('click', openFromChip);
+        els.operatorChip.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            openFromChip();
         });
     }
     if (els.operatorModalClose) {
@@ -380,7 +403,7 @@ function setupOperatorControls() {
             }
         });
     }
-    renderOperatorFooter();
+    renderOperatorChip();
 }
 
 if (typeof window !== 'undefined') {

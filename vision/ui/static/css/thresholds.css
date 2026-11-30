@@ -1,4 +1,4 @@
-/* thresholds.css — панель «Пороги правил» (фиксированная высота).
+/* thresholds.css — панель порогов правил без подписи-заголовка.
    Правая колонка HMI не прокручивается. Ползунок карточки (дорожка +
    бегунок) виден только при переполнении строк. */
 .thresholds-panel {
@@ -16,24 +16,6 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     padding: 6px 7px;
-}
-.thresholds-head {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-width: 0;
-    min-height: 16px;
-    text-align: center;
-}
-.thresholds-title {
-    font-family: var(--font-ui);
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    color: var(--text-dim);
-    white-space: nowrap;
 }
 .thresholds-body {
     display: flex;
@@ -78,7 +60,7 @@
    вкладка плавно раскрывается до полного названия, соседние уступают
    ширину, но сжатие разрешено — вкладки не уезжают за правый край.
    Точную ширину названия измеряет thresholds.js (flex-basis);
-   подсказка (title) — запасной вариант. */
+   полное название доступно в aria-label вкладки. */
 .thresholds-tabs {
     display: flex;
     align-items: stretch;
@@ -96,20 +78,30 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 2px; /* tighter gap для компактности */
-    min-height: 22px;
-    padding: 2px 4px 3px; /* tighter padding: меньше пустого пространства */
+    /* Центрирование задано постоянно: раньше is-title-expanded включал его
+       мгновенно, и текст прыгал до начала анимации раскрытия. */
+    justify-content: center;
+    gap: 4px;
+    /* Заголовки вкладок увеличены: это единственная подпись правила,
+       дублирующего заголовка внутри карточки больше нет. */
+    min-height: 26px;
+    padding: 3px 6px 4px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg-1);
     color: var(--text-muted);
-    font: 700 8px var(--font-ui);
-    letter-spacing: 0.5px;
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
     text-transform: uppercase;
     cursor: pointer;
-    /* flex-basis анимируется: вкладка плавно разъезжается/сжимается. */
-    transition: color 150ms var(--ease), border-color 150ms var(--ease),
-        flex-basis 160ms var(--ease);
+    /* Раскрытие — только анимация flex-basis: более длинная и мягкая
+       кривая, никаких мгновенных переключений геометрии заголовка. */
+    transition:
+        color 220ms cubic-bezier(0.28, 0.42, 0.2, 1),
+        border-color 220ms cubic-bezier(0.28, 0.42, 0.2, 1),
+        flex-basis 300ms cubic-bezier(0.28, 0.42, 0.2, 1);
 }
 /* Раскрытие по наведению делает thresholds.js: пиксельный flex-basis
    анимируется, а flex-basis: auto — нет, поэтому :hover-правила
@@ -135,16 +127,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-/* Название раскрытой вкладки — по центру всей её области. */
-.thresholds-tab.is-title-expanded,
-.thresholds-tab:focus-visible {
-    justify-content: center;
-}
-.thresholds-tab.is-title-expanded .thresholds-tab-label,
-.thresholds-tab:focus-visible .thresholds-tab-label {
-    flex: 0 1 auto;
-    text-align: center;
-}
+/* is-title-expanded — только маркер состояния для thresholds.js.
+   Визуально вкладка меняется исключительно плавной анимацией flex-basis;
+   центрирование и геометрия заданы в базовом правиле, поэтому при
+   наведении/уходе курсора нет мгновенного скачка текста. */
 
 /* ─── Карточка правила ───────────────────────────────────────────── */
 
@@ -153,12 +139,14 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    /* Полупрозрачная тёмная подложка карточки. */
-    background: rgba(15, 19, 23, 0.62);
+    gap: 4px;
+    /* Лёгкий акцент у верхней кромки + тёмная подложка карточки. */
+    background:
+        linear-gradient(180deg, rgba(120, 153, 165, 0.075), transparent 72px),
+        rgba(15, 19, 23, 0.62);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    padding: 4px 6px;
+    padding: 7px 8px 6px;
     overflow: hidden;
 }
 
@@ -166,21 +154,6 @@
    Высота панели фиксирована, поэтому правая колонка не прокручивается. */
 .thresholds-card:not(.is-active) {
     display: none;
-}
-
-/* Полное название правила в открытой карточке. */
-.thresholds-card-title {
-    flex: 0 0 auto;
-    min-width: 0;
-    padding: 1px 2px 4px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: center;
-    color: var(--text);
-    font: 700 9px var(--font-ui);
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
 }
 
 /* ─── Строка параметра: название | число ────────────────────────── */
@@ -204,7 +177,11 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    /* Строки идут от верхней границы: только небольшой отступ,
+       без центрирования по высоте карточки. */
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 4px 2px 2px;
     overflow-x: hidden;
     overflow-y: auto;
     /* Прокрутку выполняет стилизованный ползунок справа. */
@@ -215,45 +192,83 @@
 .thresholds-rows::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .thresholds-item {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 60px;
+    grid-template-columns: minmax(0, 1fr) 34px;
     align-items: center;
     gap: 8px;
-    min-height: 24px;
+    cursor: text;
+    min-height: 42px;
+    padding: 4px 7px 4px 12px;
+    /* Строка оформлена как компактная карточка: рамка, мягкий градиент
+       и тонкая акцентная полоса слева. */
+    border: 1px solid rgba(48, 59, 68, 0.55);
+    border-radius: var(--radius-sm);
+    background:
+        linear-gradient(90deg, rgba(120, 153, 165, 0.11), rgba(120, 153, 165, 0.025) 46%, rgba(255, 255, 255, 0.008)),
+        rgba(255, 255, 255, 0.012);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
-/* Очень лёгкий разделитель между соседними строками: помогает читать
-   длинный список порогов, но не превращает его в набор отдельных карточек. */
-.thresholds-item + .thresholds-item {
-    border-top: 1px solid rgba(48, 59, 68, 0.42);
+.thresholds-item::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    opacity: 0.72;
 }
 
+/* Длинные названия порогов читаются в две строки вместо обрезки
+   многоточием; полный текст остаётся в aria-label. */
 .thresholds-item-label {
     min-width: 0;
-    font-family: var(--font-ui);
-    font-size: 9px;
-    color: var(--text-dim);
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
-    cursor: help;
+    font-family: var(--font-ui);
+    /* Название параметра читается как заголовок строки. */
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.15px;
+    line-height: 1.3;
+    /* Все подписи занимают две строки: однострочная не «сползает»
+       вниз при центрировании, поэтому верх текста одинаков во всех
+       карточках. Fallback для движков без line-clamp. */
+    min-height: 2.6em;
+    max-height: 2.6em;
+    color: var(--text);
+    white-space: normal;
+    overflow-wrap: break-word;
+    cursor: text;
 }
 
 .thresholds-input {
     width: 100%;
     min-width: 0;
-    height: 25px;
-    padding: 0 6px;
+    height: 22px;
+    padding: 0 2px;
     /* Только прямой ввод: без стрелок increment/decrement. */
     appearance: textfield;
     -moz-appearance: textfield;
-    background: var(--bg-0);
+    background: rgba(15, 19, 23, 0.88);
     color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
     font-family: var(--font-mono);
     font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    justify-self: center;
+    cursor: text;
     user-select: text;
+    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 
 .thresholds-input::-webkit-inner-spin-button,
@@ -262,9 +277,19 @@
     appearance: none;
 }
 
+/* Подсветка и редактирование относятся только к полю ввода:
+   вся строка-карточка при наведении остаётся неизменной. */
+.thresholds-input:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: rgba(120, 153, 165, 0.10);
+    box-shadow: 0 0 0 2px rgba(120, 153, 165, 0.14);
+}
+
 .thresholds-input:focus {
     outline: none;
     border-color: var(--accent);
+    background: rgba(15, 19, 23, 0.95);
+    box-shadow: 0 0 0 2px rgba(120, 153, 165, 0.22);
 }
 
 .thresholds-panel.is-locked .thresholds-input,

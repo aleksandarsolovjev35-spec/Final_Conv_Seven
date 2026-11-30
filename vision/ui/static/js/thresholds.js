@@ -80,7 +80,10 @@ function updateThresholdsPanel(force) {
         setThresholdsStatus('', '');
         // Без связи с backend не долбим его запросами: панель остаётся
         // видимой, данные подтянутся, когда связь вернётся.
-        if (!state.offline && !state.serverExitRequested && !state.splashActive) {
+        // Под сплэшем данные тоже подтягиваем: основной интерфейс должен
+        // открыться уже с готовыми строками порогов, а не догружать их.
+        if (!state.offline && !state.serverExitRequested
+            && (state.bootDone || !state.splashActive)) {
             fetchThresholds(state.currentCamera);
         }
         return;
@@ -94,6 +97,8 @@ function updateThresholdsPanel(force) {
 
 function renderThresholdsPanel() {
     if (!thresholdsData) return;
+    state.thresholdsRendered = true;
+    if (typeof checkUiReady === 'function') checkUiReady();
     const editable = thresholdsEditableNow() && thresholdsData.editable !== false;
     if (els.thresholdsPanel) els.thresholdsPanel.classList.toggle('is-locked', !editable);
     const key = `${thresholdsData.role}|${thresholdsData.revision}`;
@@ -122,13 +127,14 @@ function buildThresholdItem(param) {
     // усечённую подпись можно было прочитать целиком; технический ключ —
     // только дополнение для тех, кому он нужен.
     const fullName = param.label || param.key;
-    const tooltip = [
+    // Браузерных title-подсказок больше нет: полный текст остаётся
+    // доступным скринридеру через aria-label.
+    const accessibleName = [
         fullName,
         description,
         param.key && param.key !== fullName ? `Технический ключ: ${param.key}` : '',
-    ].filter(Boolean).join('\n\n');
-    span.title = tooltip;
-    span.setAttribute('aria-label', `${param.label || param.key}. ${tooltip}`);
+    ].filter(Boolean).join('. ');
+    span.setAttribute('aria-label', accessibleName);
     item.appendChild(span);
     const input = document.createElement('input');
     input.type = 'number';
@@ -139,10 +145,17 @@ function buildThresholdItem(param) {
     if (typeof param.max === 'number') input.max = param.max;
     input.dataset.readonly = param.readonly === true ? 'true' : 'false';
     if (param.readonly === true) input.disabled = true;
-    input.title = tooltip;
     input.setAttribute('aria-label', param.label || param.key);
+    input.setAttribute('inputmode', 'decimal');
     input.value = param.value;
     item.appendChild(input);
+    // Клик по названию или пустой области строки переводит фокус сразу
+    // в поле ввода: редактируется значение, а не весь блок.
+    item.addEventListener('click', event => {
+        if (event.target === input || input.disabled) return;
+        input.focus();
+        try { input.select(); } catch (_) { /* number: selection unsupported */ }
+    });
     return item;
 }
 
@@ -196,7 +209,7 @@ function renderThresholdsBody() {
         tab.dataset.rule = group.rule || '';
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', 'false');
-        tab.title = group.label || group.rule;
+        tab.setAttribute('aria-label', group.label || group.rule);
         const tabLabel = document.createElement('span');
         tabLabel.className = 'thresholds-tab-label';
         tabLabel.textContent = group.label || group.rule;
@@ -208,7 +221,7 @@ function renderThresholdsBody() {
         });
         tabs.appendChild(tab);
     });
-    const THRESHOLDS_TAB_PAD = 16;
+    const THRESHOLDS_TAB_PAD = 20;
     const hoverCapable = !window.matchMedia || window.matchMedia('(hover: hover)').matches;
     tabs.addEventListener('pointerover', event => {
         if (!hoverCapable) return;
@@ -216,8 +229,12 @@ function renderThresholdsBody() {
         if (!tab) return;
         const label = tab.querySelector('.thresholds-tab-label');
         const textWidth = label ? label.scrollWidth : 0;
+        const targetBasis = (textWidth + THRESHOLDS_TAB_PAD) + 'px';
+        // Событие всплывает от потомков: не перезаписываем ту же цель,
+        // иначе переход постоянно перезапускается и выглядит дёрганым.
+        if (tab.style.flexBasis === targetBasis) return;
         tab.classList.add('is-title-expanded');
-        tab.style.flexBasis = (textWidth + THRESHOLDS_TAB_PAD) + 'px';
+        tab.style.flexBasis = targetBasis;
     });
     tabs.addEventListener('pointerout', event => {
         if (!hoverCapable) return;
@@ -230,6 +247,15 @@ function renderThresholdsBody() {
         tab.classList.remove('is-title-expanded');
         tab.style.flexBasis = '';
     });
+    // Курсор может покинуть ленту рывком и не дать pointerout на вкладке —
+    // тогда заголовок остался бы раскрытым. Закрываем их одним проходом.
+    tabs.addEventListener('pointerleave', () => {
+        tabs.querySelectorAll('.thresholds-tab.is-title-expanded').forEach(tab => {
+            if (tab.classList.contains('is-active')) return;
+            tab.classList.remove('is-title-expanded');
+            tab.style.flexBasis = '';
+        });
+    });
     scroll.appendChild(tabs);
 
     const cards = document.createElement('div');
@@ -239,12 +265,6 @@ function renderThresholdsBody() {
         card.className = 'thresholds-card';
         card.dataset.rule = group.rule || '';
         card.dataset.index = String(index);
-        // Полное название правила видно в открытой карточке, а не только
-        // в усечённой вкладке сверху.
-        const cardTitle = document.createElement('div');
-        cardTitle.className = 'thresholds-card-title';
-        cardTitle.textContent = group.label || group.rule;
-        card.appendChild(cardTitle);
         const cardBody = document.createElement('div');
         cardBody.className = 'thresholds-card-body';
         const rows = document.createElement('div');
@@ -254,7 +274,6 @@ function renderThresholdsBody() {
         const track = document.createElement('div');
         track.className = 'thresholds-scroll-track thresholds-card-scroll-track';
         track.setAttribute('aria-label', 'Прокрутка карточки правил');
-        track.title = 'Прокрутка карточки правил';
         track.tabIndex = 0;
         const thumb = document.createElement('div');
         thumb.className = 'thresholds-scroll-thumb';
@@ -265,12 +284,6 @@ function renderThresholdsBody() {
     });
     scroll.append(cards);
     body.appendChild(scroll);
-
-    const syncTabHints = () => {
-        [...tabs.querySelectorAll('.thresholds-tab')].forEach((tab, index) => {
-            tab.title = rules[index].label || rules[index].rule;
-        });
-    };
 
     const updateCardVisibility = () => {
         const total = rules.length;
@@ -295,7 +308,6 @@ function renderThresholdsBody() {
                 tab.style.flexBasis = '';
             }
         });
-        syncTabHints();
         thresholdsSyncScroll();
         thresholdsScrollActiveTabIntoView();
         requestAnimationFrame(() => { thresholdsSyncScroll(); thresholdsScrollActiveTabIntoView(); });
