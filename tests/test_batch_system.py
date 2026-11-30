@@ -1,7 +1,9 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -49,6 +51,32 @@ class PartArchiveBatchManagementTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 PartArchive.validate_batch_id(value)
         self.assertEqual(PartArchive.validate_batch_id("Партия-7"), "Партия-7")
+
+    def test_malformed_manifest_sections_do_not_break_listing_or_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = PartArchive(tmp, "DamagedManifest", create_manifest=True)
+            manifest_path = Path(archive.batch_folder) / "batch.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest.update({"counts": [], "parts": 42, "operators": 7})
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            listed = PartArchive.list_batches(tmp)
+            self.assertEqual(listed[0]["batch_id"], "DamagedManifest")
+            self.assertEqual(listed[0]["counts"]["total"], 0)
+            self.assertEqual(listed[0]["operator_stats"], [])
+
+            resumed = PartArchive.resume(tmp, "DamagedManifest")
+            self.assertEqual(resumed._batch_parts, [])
+            self.assertEqual(resumed._batch_stats["total"], 0)
+
+    def test_resume_rejects_non_object_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = PartArchive(tmp, "InvalidManifest", create_manifest=True)
+            manifest_path = Path(archive.batch_folder) / "batch.json"
+            manifest_path.write_text("[]", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "манифест партии"):
+                PartArchive.resume(tmp, "InvalidManifest")
 
     def test_closed_zip_is_discoverable_and_empty_batch_is_removed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,6 +150,47 @@ class BatchManagementApiTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/start").status_code, 200)
         self.assertEqual(self.server.archive.batch_id, "Line-7")
 
+    def test_detach_cannot_race_a_start_request(self):
+        self.server.open_batch("StartDetachRace")
+        start_entered = threading.Event()
+        release_start = threading.Event()
+        detach_entered = threading.Event()
+        original_detach = self.server.detach_batch
+
+        def delayed_start():
+            start_entered.set()
+            if not release_start.wait(timeout=3):
+                raise TimeoutError("test did not release the start callback")
+            self.server.line_status = {"state": "RUNNING"}
+            return True
+
+        def tracked_detach():
+            detach_entered.set()
+            return original_detach()
+
+        self.server.on_start = delayed_start
+        self.server.detach_batch = tracked_detach
+
+        with TestClient(self.server.app) as client:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                start_future = pool.submit(client.post, "/api/start")
+                self.assertTrue(start_entered.wait(timeout=2))
+                detach_future = pool.submit(client.post, "/api/batches/detach")
+
+                # A detach must wait until the start callback publishes the
+                # resulting RUNNING state; it may not clear batch selection
+                # while the start is in progress.
+                self.assertFalse(detach_entered.wait(timeout=0.5))
+                release_start.set()
+                start_response = start_future.result(timeout=3)
+                detach_response = detach_future.result(timeout=3)
+
+        self.assertEqual(start_response.status_code, 200)
+        self.assertTrue(detach_entered.is_set())
+        self.assertEqual(detach_response.status_code, 409)
+        self.assertTrue(self.server.batch_selected)
+        self.assertEqual(self.server.line_status["state"], "RUNNING")
+
     def test_batch_list_is_shared_between_operators(self):
         self.server.open_batch("Mine")
         self.client.post("/api/batches/detach")
@@ -156,6 +225,63 @@ class BatchManagementApiTest(unittest.TestCase):
         self.assertEqual(
             other_listed["OtherOperatorBatch"]["owner"], "Другой Оператор",
         )
+
+    def test_failed_batch_compression_remains_resumable_in_ui(self):
+        self.server.open_batch("RetryClose")
+        archive = self.server.archive
+        archive.finalize(1, "GOOD", "accepted", [], 1)
+        batch_folder = Path(archive.batch_folder)
+        zip_path = archive.batch_folder + ".zip"
+        original_replace = os.replace
+
+        def fail_install_zip(source, destination):
+            if os.fspath(destination) == zip_path:
+                raise OSError("simulated disk failure")
+            return original_replace(source, destination)
+
+        with (
+            mock.patch("json_sender.send_batch_json", return_value=False),
+            mock.patch(
+                "inspection.part_archive.os.replace",
+                side_effect=fail_install_zip,
+            ),
+        ):
+            response = self.client.post(
+                "/api/batches/close", json={"batch_id": "RetryClose"},
+            )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("оставлена открытой", response.json()["error"])
+        self.assertTrue(self.server.batch_selected)
+        self.assertTrue(batch_folder.is_dir())
+        with (batch_folder / "batch.json").open(encoding="utf-8") as stream:
+            self.assertEqual(json.load(stream)["status"], "OPEN")
+        retryable = [
+            item for item in self.client.get("/api/batches").json()["batches"]
+            if item["batch_id"] == "RetryClose"
+        ]
+        self.assertEqual(len(retryable), 1)
+        self.assertEqual(retryable[0]["status"], "OPEN")
+
+    def test_closed_batches_stay_archived_but_disappear_from_ui_list(self):
+        self.server.open_batch("ClosedLot")
+        archive = self.server.archive
+        archive.finalize(1, "GOOD", "accepted", [], 1)
+
+        with mock.patch("json_sender.send_batch_json", return_value=False) as sender:
+            response = self.client.post(
+                "/api/batches/close", json={"batch_id": "ClosedLot"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        sender.assert_called_once_with(archive.batch_folder)
+        stored = PartArchive.list_batches(self.tmp.name)
+        self.assertEqual(stored[0]["batch_id"], "ClosedLot")
+        self.assertEqual(stored[0]["status"], "CLOSED")
+        self.assertTrue(stored[0]["zipped"])
+
+        listed = self.client.get("/api/batches").json()["batches"]
+        self.assertNotIn("ClosedLot", [item["batch_id"] for item in listed])
 
     def test_foreign_open_batch_can_be_resumed_and_keeps_its_creator(self):
         PartArchive(
@@ -300,11 +426,14 @@ class BatchManagementApiTest(unittest.TestCase):
         self.assertFalse(self.server.batch_selected)
         self.assertTrue(os.path.isfile(expected_zip))
 
-        listed = [
-            item for item in self.client.get("/api/batches").json()["batches"]
+        listed = self.client.get("/api/batches").json()["batches"]
+        self.assertNotIn("CloseFromList", [item["batch_id"] for item in listed])
+        archived = [
+            item for item in PartArchive.list_batches(self.tmp.name)
             if item["batch_id"] == "CloseFromList"
         ][0]
-        self.assertEqual(listed["status"], "CLOSED")
+        self.assertEqual(archived["status"], "CLOSED")
+        self.assertTrue(archived["zipped"])
 
         # Уже закрытую партию закрыть повторно нельзя.
         again = self.client.post(

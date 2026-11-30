@@ -53,6 +53,11 @@
     --shadow-md:    0 3px 10px rgba(0, 0, 0, 0.24);
 
     --ease:         cubic-bezier(0.4, 0, 0.2, 1);
+    /* Единый плавный вход/выход интерактивных кнопок и групп действий. */
+    --button-enter-duration: 360ms;
+    --button-exit-duration: 320ms;
+    --button-enter-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --button-exit-ease: cubic-bezier(0.4, 0, 1, 1);
     --t-fast:       100ms;
     --t-normal:     150ms;
     --t-slow:       200ms;
@@ -106,7 +111,7 @@ html, body {
     align-items: center;
     justify-content: center;
     z-index: 1000;
-    transition: opacity 0.4s var(--ease);
+    transition: opacity 0.18s var(--ease);
 }
 
 .splash-fadeout {
@@ -122,7 +127,7 @@ html, body {
     align-items: center;
     gap: 24px;
     padding: 48px 40px;
-    animation: splashFadeIn 0.5s var(--ease);
+    animation: splashFadeIn 0.25s var(--ease);
 }
 
 .splash-title {
@@ -173,7 +178,7 @@ html, body {
     width: 0%;
     background: var(--accent);
     border-radius: 999px;
-    transition: width 0.4s var(--ease);
+    transition: width 0.15s var(--ease);
 }
 
 .dots::after {
@@ -233,7 +238,7 @@ html, body {
 
 .main {
     display: grid;
-    grid-template-rows: 1fr var(--footer-h);
+    grid-template-rows: minmax(0, 1fr) var(--footer-h);
     height: 100vh;
     width: 100vw;
     overflow: hidden;
@@ -242,6 +247,7 @@ html, body {
 /* ─── Body ────────────────────────────────────────────────────────── */
 
 .body {
+    grid-row: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 360px;
     gap: var(--gap);

@@ -55,6 +55,7 @@ function yoloJogEligible() {
     return (
         !state.splashActive
         && !state.offline
+        && !state.batchSelected
         && !!state.jogActive
         && JOG_ALLOWED_STATES.includes(state.lineState)
     );
@@ -81,22 +82,37 @@ function updateYoloFeedbackButtons() {
 
     const markBtn = $('mark-yolo-defect');
     if (markBtn) {
-        markBtn.classList.toggle('is-hidden', !eligible);
         markBtn.disabled = !yoloMarkAvailable() || yoloState.busy;
+        if (typeof setCameraActionVisibility === 'function') {
+            setCameraActionVisibility(markBtn, eligible);
+        } else {
+            markBtn.classList.toggle('is-hidden', !eligible);
+        }
     }
 
     const exportBtn = $('yolo-export-open');
     const exportGroup = $('yolo-export-group');
     if (exportGroup) {
-        exportGroup.classList.toggle('is-hidden', !eligible);
+        if (typeof setFooterActionVisibility === 'function') {
+            setFooterActionVisibility(exportGroup, eligible);
+        } else {
+            exportGroup.classList.toggle('is-hidden', !eligible);
+        }
     }
     if (exportBtn) {
-        exportBtn.disabled = !eligible || state.jogBusy || state.jogStepPending;
-        exportBtn.textContent = `YOLO · ${yoloState.pendingCount}`;
+        exportBtn.disabled = !eligible || state.jogBusy || state.jogStepPending || yoloState.busy;
+        const countEl = exportBtn.querySelector('.yolo-queue-count');
+        if (countEl) {
+            countEl.textContent = String(yoloState.pendingCount);
+            countEl.classList.toggle('is-hidden', yoloState.pendingCount <= 0);
+        }
         exportBtn.classList.toggle('has-pending', yoloState.pendingCount > 0);
-        exportBtn.title = yoloState.pendingCount > 0
-            ? `Новых кадров к выгрузке в ZIP: ${yoloState.pendingCount} (всего: ${yoloState.totalCount})`
-            : `Очередь кадров для разметчика YOLO (всего сохранено: ${yoloState.totalCount})`;
+        exportBtn.setAttribute(
+            'aria-label',
+            yoloState.pendingCount > 0
+                ? `Новых кадров к выгрузке в ZIP: ${yoloState.pendingCount} (всего: ${yoloState.totalCount})`
+                : `Очередь кадров для разметчика YOLO (всего сохранено: ${yoloState.totalCount})`,
+        );
     }
 }
 
@@ -168,6 +184,14 @@ async function openYoloMarkModal(options = {}) {
     });
     yoloState.busy = false;
     updateYoloFeedbackButtons();
+
+    // Партия могла быть выбрана, пока backend захватывал кадр.
+    if (!yoloState.markOpen || !yoloMarkAvailable()) {
+        if (loading) loading.classList.add('is-hidden');
+        closeYoloMarkModal();
+        updateMarkActionStates();
+        return;
+    }
 
     if (!res || !res.ok || !res.snapshot) {
         if (loading) loading.classList.add('is-hidden');
@@ -310,7 +334,7 @@ function renderClassButtons(classes) {
         const modelHint = cls.model_path
             ? `${cls.model_path} (класс: ${cls.yolo_class})`
             : 'Без привязки к конкретной модели';
-        btn.title = modelHint;
+        btn.setAttribute('aria-label', modelHint);
 
         const dot = document.createElement('span');
         dot.className = 'yolo-class-dot';
@@ -698,7 +722,7 @@ function renderMarksChips() {
         del.type = 'button';
         del.className = 'yolo-mark-chip-remove';
         del.textContent = '\u00d7';
-        del.title = 'Удалить эту обводку';
+        del.setAttribute('aria-label', 'Удалить эту обводку');
         del.addEventListener('click', () => {
             yoloState.marks.splice(idx, 1);
             renderMarksChips();
@@ -715,6 +739,7 @@ function renderMarksChips() {
 }
 
 function setYoloTool(tool) {
+    if (!yoloJogEligible()) return;
     yoloState.tool = tool === 'bbox' ? 'bbox' : 'polygon';
     const polyBtn = $('yolo-tool-polygon');
     const bboxBtn = $('yolo-tool-bbox');
@@ -723,7 +748,7 @@ function setYoloTool(tool) {
 }
 
 function undoLastYoloMark() {
-    if (!yoloState.marks.length) return;
+    if (!yoloJogEligible() || !yoloState.marks.length) return;
     yoloState.marks.pop();
     renderMarksChips();
     updateMarkActionStates();
@@ -731,7 +756,7 @@ function undoLastYoloMark() {
 }
 
 function clearAllYoloMarks() {
-    if (!yoloState.marks.length) return;
+    if (!yoloJogEligible() || !yoloState.marks.length) return;
     yoloState.marks = [];
     renderMarksChips();
     updateMarkActionStates();
@@ -740,14 +765,15 @@ function clearAllYoloMarks() {
 
 function updateMarkActionStates() {
     const hasMarks = yoloState.marks.length > 0;
+    const eligible = yoloJogEligible();
     const undoBtn = $('yolo-mark-undo');
     const clearBtn = $('yolo-mark-clear');
     const saveBtn = $('yolo-mark-save');
 
-    if (undoBtn) undoBtn.disabled = !hasMarks || yoloState.busy;
-    if (clearBtn) clearBtn.disabled = !hasMarks || yoloState.busy;
+    if (undoBtn) undoBtn.disabled = !eligible || !hasMarks || yoloState.busy;
+    if (clearBtn) clearBtn.disabled = !eligible || !hasMarks || yoloState.busy;
     if (saveBtn) {
-        saveBtn.disabled = !hasMarks || yoloState.busy || !yoloState.snapshot;
+        saveBtn.disabled = !eligible || !hasMarks || yoloState.busy || !yoloState.snapshot;
         saveBtn.textContent = hasMarks
             ? `СОХРАНИТЬ (${yoloState.marks.length})`
             : 'СОХРАНИТЬ';
@@ -757,7 +783,12 @@ function updateMarkActionStates() {
 // ─── Сохранение кадра и обводок ─────────────────────────────────
 
 async function saveCurrentYoloTask() {
-    if (yoloState.busy || !yoloState.snapshot || !yoloState.marks.length) return;
+    if (
+        !yoloJogEligible()
+        || yoloState.busy
+        || !yoloState.snapshot
+        || !yoloState.marks.length
+    ) return;
 
     yoloState.busy = true;
     updateMarkActionStates();
@@ -813,7 +844,7 @@ function setYoloExportStatus(text, kind = '') {
 }
 
 async function openYoloExportModal() {
-    if (state.splashActive || state.offline) return;
+    if (!yoloJogEligible() || yoloState.busy) return;
     const modal = $('yolo-export-modal');
     if (!modal) return;
     yoloState.exportOpen = true;
@@ -830,7 +861,9 @@ function closeYoloExportModal() {
 }
 
 async function refreshYoloExportSummary() {
+    if (!yoloState.exportOpen || !yoloJogEligible()) return;
     const data = await yoloRequestJson('/api/yolo-tasks/summary');
+    if (!yoloState.exportOpen || !yoloJogEligible()) return;
     if (!data || data.ok === false) {
         setYoloExportStatus(
             (data && data.error) || 'Не удалось загрузить очередь YOLO',
@@ -904,7 +937,6 @@ function renderYoloExportSummary(summary) {
         thumb.className = 'yolo-item-thumb';
         thumb.alt = item.task_id;
         thumb.src = `/api/yolo-tasks/item/${encodeURIComponent(item.task_id)}/image?kind=hint`;
-        thumb.title = 'Нажмите для полноэкранного просмотра шпаргалки разметчика';
         thumb.addEventListener('click', () => {
             if (typeof window._galleryFullscreen === 'function') {
                 window._galleryFullscreen(thumb.src);
@@ -952,8 +984,9 @@ function renderYoloExportSummary(summary) {
         delBtn.type = 'button';
         delBtn.className = 'btn btn-icon yolo-close-btn';
         delBtn.textContent = '\u00d7';
-        delBtn.title = 'Удалить кадр из очереди';
+        delBtn.setAttribute('aria-label', 'Удалить кадр из очереди');
         delBtn.addEventListener('click', async () => {
+            if (!yoloJogEligible() || yoloState.busy) return;
             delBtn.disabled = true;
             const res = await yoloRequestJson(
                 `/api/yolo-tasks/item/${encodeURIComponent(item.task_id)}/delete`,
@@ -972,7 +1005,7 @@ function renderYoloExportSummary(summary) {
 }
 
 async function exportYoloZip(scope = 'pending') {
-    if (yoloState.busy) return;
+    if (!yoloJogEligible() || yoloState.busy) return;
     yoloState.busy = true;
     setYoloExportStatus('Формирование ZIP-архива...');
 
@@ -1121,7 +1154,7 @@ function setupYoloFeedback() {
     $('yolo-mark-save')?.addEventListener('click', saveCurrentYoloTask);
 
     $('yolo-toggle-detections')?.addEventListener('click', () => {
-        if (!yoloState.snapshot || !yoloState.snapshot.has_detections) return;
+        if (!yoloJogEligible() || !yoloState.snapshot || !yoloState.snapshot.has_detections) return;
         yoloState.showDetections = !yoloState.showDetections;
         updateDetectionsToggleUI();
         loadSnapshotImage();

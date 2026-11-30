@@ -126,18 +126,29 @@
     visibility: hidden;
 }
 
-/* ─── Измерительная сетка поверх кадра ─────────────────────────────
+/* ─── Измерительная сетка в окне камеры ────────────────────────────
    Сетка живёт только в DOM браузера: кадр, архив и разметка моделей
-   остаются без изменений. Мелкая клетка — 1/8 × 1/6 кадра, крупная —
-   половина кадра: по центру получается перекрестие. */
+   остаются без изменений. Она занимает всё внутреннее окно камеры,
+   включая letterbox-поля object-fit:contain; мелкая клетка — 1/8 × 1/6
+   окна, крупная — половина. */
 .camera-grid {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: auto;
+    bottom: auto;
+    width: 0;
+    height: 0;
+    /* Ровная рамка по периметру кадра. Фоны считаются от полной области,
+       но обрезаются внутри рамки: первый CSS-штрих слева/сверху не
+       накладывается на границу, и края слева/справа выглядят одинаково. */
+    border: 1px solid rgba(224, 229, 233, 0.48);
+    background-origin: border-box;
+    background-clip: padding-box;
     /* Сетка видна и поверх затемняющего state-overlay (z-index 20):
        иначе в IDLE она была бы скрыта и переключатель выглядел бы
        неработающим. Кнопка переключателя лежит ещё выше (25). */
     z-index: 21;
-    opacity: 0.85;
     pointer-events: none;
     opacity: 0;
     visibility: hidden;
@@ -168,6 +179,10 @@
 @media (prefers-reduced-motion: reduce) {
     .camera-grid,
     .camera-grid.is-visible { transition-duration: 1ms; }
+    .camera-container .camera-live-controls .camera-action-btn.camera-action-entering,
+    .camera-container .camera-live-controls .camera-action-btn.camera-action-leaving {
+        animation-duration: 1ms;
+    }
 }
 
 .camera-label {
@@ -213,13 +228,6 @@
         color var(--t-normal) var(--ease),
         border-color var(--t-normal) var(--ease),
         background-color var(--t-normal) var(--ease);
-}
-
-.mode-badge.mode-live {
-    color: var(--ok);
-    border-color: var(--ok);
-    box-shadow: none;
-    cursor: default;
 }
 
 .mode-badge.mode-analysis {
@@ -279,15 +287,18 @@
 
 
 .camera-live-controls {
+    --camera-action-enter-duration: 520ms;
+    --camera-action-leave-duration: 480ms;
     position: absolute;
     left: 108px;
     right: 10px;
     bottom: 10px;
     z-index: 25;
-    display: flex;
+    display: grid;
+    grid-template-columns: 34px;
+    grid-template-rows: 34px;
     justify-content: flex-end;
     align-items: center;
-    gap: 10px;
     pointer-events: none;
 }
 /* Кнопки поверх видео наследуют единый стиль .btn (см. controls.css);
@@ -295,28 +306,64 @@
    контейнера и ограничение ширины длинной подписи. */
 .camera-live-controls button { pointer-events: auto; }
 
-/* Компактная кнопка режима по размеру совпадает с информационными
-   плашками камеры: подпись остаётся строго по центру. Кнопка «СЕТКА»
-   в это правило не входит — оформление и размер она получает ровно
-   как «АНАЛИЗ КАДРА» (.btn-overlay). */
-#view-mode-toggle {
-    width: 88px;
-    min-width: 88px;
-    height: 27px;
-    padding: 0 9px;
-    justify-content: center;
-    font-size: 10px;
-    letter-spacing: 0.55px;
-    line-height: 1;
-    text-align: center;
+/* Анализ кадра и обводка дефекта мягко входят и уходят со сдвигом. */
+.camera-live-controls .camera-action-btn {
+    grid-area: 1 / 1;
+    --camera-action-rest-opacity: 1;
+    transform-origin: 100% 50%;
+}
+.camera-live-controls .camera-action-btn:disabled {
+    --camera-action-rest-opacity: 0.35;
+}
+.camera-live-controls .camera-action-btn.camera-action-entering {
+    z-index: 2;
+    animation: cameraActionEnter var(--camera-action-enter-duration) var(--button-enter-ease) both;
+}
+.camera-live-controls .camera-action-btn.camera-action-leaving {
+    z-index: 1;
+    pointer-events: none;
+    animation: cameraActionLeave var(--camera-action-leave-duration) var(--button-exit-ease) both;
 }
 
-/* Отдельное место в левом нижнем углу: не пересекается с кнопками
-   режима/анализа и доступно на любом состоянии линии. */
+@keyframes cameraActionEnter {
+    from {
+        opacity: 0;
+        transform: translate(6px, 4px) scale(0.96);
+    }
+    to {
+        opacity: var(--camera-action-rest-opacity, 1);
+        transform: translate(0, 0) scale(1);
+    }
+}
+
+@keyframes cameraActionLeave {
+    from {
+        opacity: var(--camera-action-rest-opacity, 1);
+        transform: translate(0, 0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translate(6px, 4px) scale(0.96);
+    }
+}
+
+/* Когда переключение разрешено, курсор показывает, что главный кадр
+   реагирует на клик. Фокус-контур оставляет доступную клавиатурную цель. */
+.camera-container.mode-toggle-available { cursor: pointer; }
+#main-camera:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+}
+
+/* Отдельное место в левом нижнем углу: не пересекается с действиями
+   анализа кадра/дефекта и доступно на любом состоянии линии. */
 .camera-grid-toggle {
     position: absolute;
     left: 10px;
     bottom: 10px;
+    width: 34px;
+    min-width: 34px;
+    padding: 0;
     z-index: 25;
 }
 
@@ -332,11 +379,20 @@
     --btn-focus:  var(--warn);
 }
 
-#analyze-selected-frame {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+#analyze-selected-frame,
+#mark-yolo-defect {
+    width: 34px;
+    min-width: 34px;
+    flex: 0 0 34px;
+    padding: 0;
+}
+
+/* Крупнее для читаемости, только у иконок внутри окна камеры.
+   Повышенная специфичность сохраняет размер поверх общего .btn-svg. */
+.camera-container .btn-svg {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
 }
 
 /* The standard UI window is 1280×720.  On a shorter window the
@@ -356,5 +412,5 @@
 @media (max-width: 720px) {
     .camera-label,
     .mode-badge { max-width: calc(50% - 16px); }
-    .camera-live-controls { justify-content: center; flex-wrap: wrap; }
+    .camera-live-controls { justify-content: center; }
 }

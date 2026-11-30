@@ -1,6 +1,6 @@
 /* yolo-feedback.css — Отметка пропущенных дефектов на камере и выгрузка ZIP для YOLO */
 
-/* ─── Сервисная группа в правом краю футера ───────────────────────── */
+/* ─── Сервисные кнопки в центре футера ───────────────────────────── */
 
 .footer-services {
     flex: 0 0 auto;
@@ -16,8 +16,25 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding-left: 12px;
-    border-left: 1px solid var(--border-strong);
+}
+
+.btn-yolo-queue {
+    position: relative;
+}
+
+/* YOLO как компактный wordmark внутри рамки обнаружения. */
+.btn-yolo-queue .yolo-wordmark-icon {
+    width: 36px;
+    height: 18px;
+    flex: 0 0 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    color: inherit;
+    font: 800 10px/1 var(--font-ui);
+    letter-spacing: 0.35px;
 }
 
 .btn-yolo-queue.has-pending {
@@ -26,6 +43,22 @@
     --btn-border: var(--warn);
     --btn-invert: var(--warn);
     --btn-focus:  var(--warn);
+}
+
+/* Счётчик новых кадров: маленький бейдж поверх иконки, без текста «YOLO». */
+.yolo-queue-count {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border: 1px solid var(--bg-1);
+    border-radius: 999px;
+    background: var(--warn);
+    color: var(--bg-0);
+    font: 700 9px/14px var(--font-ui);
+    text-align: center;
 }
 
 /* ─── Модальное окно обводки дефекта ──────────────────────────────── */

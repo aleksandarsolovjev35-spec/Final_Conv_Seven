@@ -202,16 +202,17 @@ def setup_api_routes(app, server):
         return JSONResponse(await asyncio.to_thread(server.batch_status_payload, True))
 
     async def batch_action(action, *args):
-        try:
-            result = await asyncio.to_thread(action, *args)
-        except ValueError as exc:
-            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-        except RuntimeError as exc:
-            return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)
-        except Exception as exc:
-            print(f"[API] batch management error: {exc}")
-            return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
-        return JSONResponse({"ok": True, "batch": result})
+        async with server.batch_workflow_lock:
+            try:
+                result = await asyncio.to_thread(action, *args)
+            except ValueError as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+            except RuntimeError as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)
+            except Exception as exc:
+                print(f"[API] batch management error: {exc}")
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+            return JSONResponse({"ok": True, "batch": result})
 
     @app.post("/api/batches/open")
     async def api_open_batch(payload: dict | None = None):
@@ -273,22 +274,23 @@ def setup_api_routes(app, server):
             raw_name = data.get("fio")
         if raw_name is None:
             raw_name = data.get("operator")
-        try:
-            result = await asyncio.to_thread(server.login_operator, raw_name)
-        except ValueError as exc:
-            return JSONResponse(
-                {"ok": False, "error": str(exc)}, status_code=400,
-            )
-        except RuntimeError as exc:
-            return JSONResponse(
-                {"ok": False, "error": str(exc)}, status_code=409,
-            )
-        except Exception as exc:
-            print(f"[API] operator login error: {exc}")
-            return JSONResponse(
-                {"ok": False, "error": str(exc)}, status_code=500,
-            )
-        return JSONResponse({"ok": True, "operator": result})
+        async with server.batch_workflow_lock:
+            try:
+                result = await asyncio.to_thread(server.login_operator, raw_name)
+            except ValueError as exc:
+                return JSONResponse(
+                    {"ok": False, "error": str(exc)}, status_code=400,
+                )
+            except RuntimeError as exc:
+                return JSONResponse(
+                    {"ok": False, "error": str(exc)}, status_code=409,
+                )
+            except Exception as exc:
+                print(f"[API] operator login error: {exc}")
+                return JSONResponse(
+                    {"ok": False, "error": str(exc)}, status_code=500,
+                )
+            return JSONResponse({"ok": True, "operator": result})
 
     @app.post("/api/operator/remove")
     async def api_remove_operator(payload: dict | None = None):
@@ -313,34 +315,37 @@ def setup_api_routes(app, server):
 
     @app.post("/api/start")
     async def api_start():
-        print("[API] /api/start called")
-        operator_ready, operator_error = server.operator_ready_for_start()
-        if not operator_ready:
-            return JSONResponse(
-                {
-                    "ok": False,
-                    "error": operator_error or "Укажите ФИО оператора",
-                },
-                status_code=409,
-            )
-        if not server.batch_selected:
-            return JSONResponse(
-                {
-                    "ok": False,
-                    "error": "Сначала создайте партию или выберите открытую партию",
-                },
-                status_code=409,
-            )
-        archive_ready, archive_error = server.archive_ready_for_start()
-        if not archive_ready:
-            return JSONResponse(
-                {
-                    "ok": False,
-                    "error": "Архив недоступен: " + (archive_error or "проверьте папку"),
-                },
-                status_code=409,
-            )
-        return await invoke("ПУСК", server.on_start)
+        async with server.batch_workflow_lock:
+            print("[API] /api/start called")
+            operator_ready, operator_error = server.operator_ready_for_start()
+            if not operator_ready:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": operator_error or "Укажите ФИО оператора",
+                    },
+                    status_code=409,
+                )
+            with server.lock:
+                batch_selected = bool(server.batch_selected)
+            if not batch_selected:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": "Сначала создайте партию или выберите открытую партию",
+                    },
+                    status_code=409,
+                )
+            archive_ready, archive_error = server.archive_ready_for_start()
+            if not archive_ready:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": "Архив недоступен: " + (archive_error or "проверьте папку"),
+                    },
+                    status_code=409,
+                )
+            return await invoke("ПУСК", server.on_start)
 
     @app.post("/api/stop")
     async def api_stop():
@@ -359,8 +364,22 @@ def setup_api_routes(app, server):
 
     @app.post("/api/exit")
     async def api_exit():
-        print("[API] /api/exit called")
-        return await invoke("ВЫХОД", server.on_exit)
+        async with server.batch_workflow_lock:
+            print("[API] /api/exit called")
+            with server.lock:
+                batch_selected = bool(server.batch_selected)
+            if batch_selected:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": (
+                            "Нельзя завершить работу при выбранной партии. "
+                            "Сначала вернитесь к списку партий"
+                        ),
+                    },
+                    status_code=409,
+                )
+            return await invoke("ВЫХОД", server.on_exit)
 
     @app.post("/api/diagnostics/cameras")
     async def api_diagnostic_cameras():
@@ -378,18 +397,35 @@ def setup_api_routes(app, server):
 
     @app.post("/api/diagnostics/selected/release")
     async def api_diagnostic_selected_release():
-        return await invoke(
-            "ВОЗВРАТ К ПОТОКУ",
-            server.on_selected_model_release,
-        )
+        async with server.batch_workflow_lock:
+            return await invoke(
+                "ВОЗВРАТ К ПОТОКУ",
+                server.on_selected_model_release,
+            )
 
     @app.post("/api/diagnostics/selected/{role}")
     async def api_diagnostic_selected_model(role: str):
-        return await invoke(
-            "АНАЛИЗ КАДРА",
-            server.on_selected_model_analysis,
-            role,
-        )
+        async with server.batch_workflow_lock:
+            with server.lock:
+                batch_selected = bool(server.batch_selected)
+                line_status = (
+                    server.line_status
+                    if isinstance(server.line_status, dict) else {}
+                )
+                line_state = str(line_status.get("state") or "IDLE").upper()
+            if not batch_selected or line_state not in ("IDLE", "STOPPED"):
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": "Анализ кадра доступен только в IDLE/STOPPED при выбранной партии",
+                    },
+                    status_code=409,
+                )
+            return await invoke(
+                "АНАЛИЗ КАДРА",
+                server.on_selected_model_analysis,
+                role,
+            )
 
     @app.post("/api/conveyor/speed")
     async def api_conveyor_speed(payload: dict):

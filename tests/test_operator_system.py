@@ -122,7 +122,7 @@ class ArchiveOperatorMetadataTest(unittest.TestCase):
             part_id, "GOOD", decision="none", defects=[], step=1,
         )
 
-    def test_operator_written_to_part_meta_batch_manifest_and_zip(self):
+    def test_operator_written_to_unified_batch_manifest_and_zip(self):
         archive = PartArchive(root_folder=self.root, batch_id="batch_op")
         self.assertEqual(archive.operator, "")
         archive.set_operator("  Соловьёв   Александр  ")
@@ -132,14 +132,12 @@ class ArchiveOperatorMetadataTest(unittest.TestCase):
             "Соловьёв Александр",
         )
 
-        folder = self.store_part(archive, part_id=1)
-        with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
-            part_meta = json.load(f)
-        self.assertEqual(part_meta["operator"], "Соловьёв Александр")
-
+        self.store_part(archive, part_id=1)
         manifest_path = os.path.join(archive.batch_folder, "batch.json")
         with open(manifest_path, encoding="utf-8") as f:
             open_manifest = json.load(f)
+        part_meta = open_manifest["parts"][0]
+        self.assertEqual(part_meta["operator"], "Соловьёв Александр")
         self.assertEqual(open_manifest["operator"], "Соловьёв Александр")
         self.assertEqual(open_manifest["status"], "OPEN")
 
@@ -166,10 +164,9 @@ class ArchiveOperatorMetadataTest(unittest.TestCase):
         zip_path = archive.compress()
         self.assertIsNotNone(zip_path)
         with zipfile.ZipFile(zip_path, "r") as zf:
+            self.assertEqual(zf.namelist(), ["batch.json"])
             zipped_manifest = json.loads(zf.read("batch.json").decode("utf-8"))
-            zipped_part = json.loads(
-                zf.read("GOOD/part_0001/meta.json").decode("utf-8")
-            )
+            zipped_part = zipped_manifest["parts"][0]
         self.assertEqual(zipped_manifest["operator"], "Соловьёв Александр")
         self.assertEqual(zipped_part["operator"], "Соловьёв Александр")
 
@@ -307,9 +304,11 @@ class OperatorHmiStaticContractTest(unittest.TestCase):
             ROOT / "vision" / "ui" / "templates" / "index.html"
         ).read_text(encoding="utf-8")
         self.assertIn('data-ui-block="operator-login"', index_html)
-        self.assertIn('data-ui-block="footer-operator"', index_html)
+        self.assertIn('data-ui-block="right-panel-operator"', index_html)
         self.assertIn('id="operator-current-name"', index_html)
-        self.assertIn('id="archive-batch-operator"', index_html)
+        self.assertIn('id="archive-root-path"', index_html)
+        self.assertIn('id="archive-pick-folder"', index_html)
+        self.assertNotIn('id="archive-batch-operator"', index_html)
         self.assertIn('id="gallery-operator"', index_html)
 
         server = UIServer()

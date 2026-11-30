@@ -5,22 +5,22 @@
 <head>
     <meta charset="UTF-8">
     <title>Роботехнический комплекс конвейерного типа 7</title>
-    <link rel="stylesheet" href="/static/css/base.css?v=37">
-    <link rel="stylesheet" href="/static/css/blocks.css?v=30">
-    <link rel="stylesheet" href="/static/css/camera.css?v=45">
+    <link rel="stylesheet" href="/static/css/base.css?v=43">
+    <link rel="stylesheet" href="/static/css/blocks.css?v=31">
+    <link rel="stylesheet" href="/static/css/camera.css?v=58">
     <link rel="stylesheet" href="/static/css/axis.css?v=33">
-    <link rel="stylesheet" href="/static/css/history-strip.css?v=68">
+    <link rel="stylesheet" href="/static/css/history-strip.css?v=74">
     <link rel="stylesheet" href="/static/css/stats.css?v=53">
     <link rel="stylesheet" href="/static/css/jog.css?v=40">
-    <link rel="stylesheet" href="/static/css/controls.css?v=54">
+    <link rel="stylesheet" href="/static/css/controls.css?v=82">
     <link rel="stylesheet" href="/static/css/gallery.css?v=35">
-    <link rel="stylesheet" href="/static/css/process.css?v=59">
-    <link rel="stylesheet" href="/static/css/motion.css?v=41">
-    <link rel="stylesheet" href="/static/css/thresholds.css?v=28">
-    <link rel="stylesheet" href="/static/css/archive.css?v=8">
-    <link rel="stylesheet" href="/static/css/yolo-feedback.css?v=5">
-    <link rel="stylesheet" href="/static/css/operator.css?v=1">
-    <link rel="stylesheet" href="/static/css/batches.css?v=33">
+    <link rel="stylesheet" href="/static/css/process.css?v=60">
+    <link rel="stylesheet" href="/static/css/motion.css?v=42">
+    <link rel="stylesheet" href="/static/css/thresholds.css?v=37">
+    <link rel="stylesheet" href="/static/css/archive.css?v=10">
+    <link rel="stylesheet" href="/static/css/yolo-feedback.css?v=11">
+    <link rel="stylesheet" href="/static/css/operator.css?v=13">
+    <link rel="stylesheet" href="/static/css/batches.css?v=46">
 </head>
 <body>
 
@@ -51,7 +51,8 @@
                 <div class="camera-container" data-ui-block="main-camera">
                     <div class="camera-label" id="camera-label">—</div>
                     <div class="mode-badge is-faded" id="mode-badge" aria-live="polite"></div>
-                    <img id="main-camera" class="main-camera" alt="Камера">
+                    <img id="main-camera" class="main-camera" alt="Камера" role="button" tabindex="-1"
+                         aria-label="Переключить отображение. Сейчас: правила" aria-pressed="true" aria-disabled="true">
                     <!-- Измерительная сетка поверх изображения. Рисуется
                          только в браузере и никогда не попадает в кадры,
                          архив или разметку моделей. -->
@@ -60,20 +61,30 @@
                          должна быть доступна и на затемняющем overlay
                          «ГОТОВА К ПУСКУ», а не только в движении. -->
                     <button id="grid-toggle" class="btn btn-overlay btn-accent camera-grid-toggle is-on" type="button"
-                            aria-pressed="true" title="Показать или скрыть измерительную сетку">СЕТКА</button>
+                            aria-label="Сетка измерений" aria-pressed="true">
+                        <svg class="btn-svg camera-grid-icon" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M3 4.5h10M3 8h10M3 11.5h10M4.5 3v10M8 3v10M11.5 3v10"></path>
+                        </svg>
+                    </button>
                     <div class="camera-live-controls" data-ui-block="camera-controls">
-                        <button id="view-mode-toggle" class="btn btn-overlay btn-accent is-faded" disabled
-                                aria-label="Переключить вид: правила или модели">ПРАВИЛА</button>
-                        <button id="analyze-selected-frame" class="btn btn-overlay btn-accent" disabled>АНАЛИЗ КАДРА</button>
-                        <button id="mark-yolo-defect" class="btn btn-overlay btn-warn is-hidden" type="button" disabled
-                                title="В режиме JOG: захватить кадр выбранной камеры и обвести дефект для разметчика YOLO (клавиша M)">ОТМЕТИТЬ ДЕФЕКТ</button>
+                        <button id="analyze-selected-frame" class="btn btn-overlay btn-accent camera-action-btn is-hidden" type="button" disabled
+                                aria-label="Анализ кадра" aria-pressed="false" aria-hidden="true" tabindex="-1">
+                            <svg class="btn-svg camera-frame-analysis-icon" viewBox="0 0 16 16" aria-hidden="true">
+                                <path d="M5 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8V5M11 2.5h1.2a1.3 1.3 0 0 1 1.3 1.3V5M13.5 11v1.2a1.3 1.3 0 0 1-1.3 1.3H11M5 13.5H3.8a1.3 1.3 0 0 1-1.3-1.3V11"></path>
+                                <path d="M6 5.5v5M10 5.5v5M5.5 6h5M5.5 10h5"></path>
+                            </svg>
+                        </button>
+                        <button id="mark-yolo-defect" class="btn btn-overlay btn-warn camera-action-btn is-hidden" type="button" disabled
+                                aria-label="Отметить дефект" aria-hidden="true" tabindex="-1">
+                            <svg class="btn-svg camera-defect-icon" viewBox="0 0 16 16" aria-hidden="true">
+                                <path d="M3 13l1-3.5 7.3-7.3a1.8 1.8 0 0 1 2.5 2.5l-7.3 7.3L3 13Z"></path>
+                                <path d="m9.9 3.5 2.6 2.6"></path>
+                            </svg>
+                        </button>
                     </div>
                     <div id="camera-overlay" class="camera-overlay is-hidden"></div>
                 </div>
                 <section class="process-line-panel" data-ui-block="process-line">
-                    <div class="process-line-head">
-                        <span class="process-line-title">ПУТЬ КОРПУСОВ</span>
-                    </div>
                     <div class="line-cells-wrapper production-line-wrapper">
                         <div class="line-conveyor-track">
                             <div id="line-cells" class="line-cells production-line-cells">
@@ -148,16 +159,12 @@
                     </div>
                     <div class="process-phase-panel" data-ui-block="process-phase">
                         <div class="process-phase-row">
-                            <div id="process-phase-label" class="process-phase-label" data-line-state="IDLE" aria-live="polite">ГОТОВА К ПУСКУ</div>
-                        </div>
-                        <div id="process-stage-track" class="process-stage-track" aria-label="Последовательность производственного шага">
-                            <span data-process-stage="START" title="Первый цикл: корпус уже может находиться под INPUT">СТАРТ</span>
-                            <span data-process-stage="MOTION" title="Движение ленты">ХОД</span>
-                            <span data-process-stage="SETTLE" title="Затухание вибрации">СТОП</span>
-                            <span data-process-stage="CAPTURE" title="Захват стоп-кадра">КАДР</span>
-                            <span data-process-stage="ANALYSIS" title="Модели, геометрия и решение">АНАЛИЗ</span>
-                            <span data-process-stage="REVIEW" title="Просмотр результата">РЕВЬЮ</span>
-                            <span data-process-stage="PUBLISH" title="Публикация и завершение шага">ИТОГ</span>
+                            <div id="process-phase-label" class="process-phase-label" data-line-state="IDLE">
+                                <div id="process-phase-reel" class="process-phase-reel" aria-hidden="true">
+                                    <div class="process-phase-cell"><span class="process-phase-cell-text">ГОТОВА К ПУСКУ</span></div>
+                                </div>
+                                <span id="process-phase-announce" class="process-phase-announce" aria-live="polite">ГОТОВА К ПУСКУ</span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -172,11 +179,11 @@
                      role="alert" aria-live="assertive"></div>
 
                 <section id="stats-summary" class="stats-summary ui-collapse" data-ui-block="cycle-stats">
-                    <div class="stats-summary-bar">
+                    <div class="stats-summary-bar" data-return-state="available">
                         <div class="accordion-header stats-summary-header" aria-label="Выбранная партия">
                             <span id="active-batch-name">ПАРТИЯ</span>
                         </div>
-                        <button id="active-batch-detach" class="btn btn-sm stats-back-btn" type="button" title="Вернуться к списку партий" aria-label="Вернуться к списку партий"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 4L2.5 8L6.5 12M3 8H10.5C12.433 8 14 9.567 14 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                        <button id="active-batch-detach" class="btn btn-sm stats-back-btn" type="button" aria-label="Вернуться к списку партий"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 3.5L2 8L6.5 12.5M2 8H9C11.2 8 12.5 9.3 12.5 11.5V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                     </div>
                     <div id="stats-body" class="stats-body ui-collapse">
                         <div class="stats-row stats-half"><span class="stats-label">Всего корпусов</span><span id="stat-total" class="stats-value">0</span></div>
@@ -186,6 +193,19 @@
                         <div class="stats-row stats-third"><span class="stats-label">На зачистку</span><span id="stat-cleanup" class="stats-value warn">0</span></div>
                     </div>
                 </section>
+
+                <div class="right-panel-operator" id="operator-status-group"
+                     data-ui-block="right-panel-operator">
+                    <div class="operator-chip" id="operator-chip" role="button" tabindex="0"
+                         aria-haspopup="dialog" aria-controls="operator-modal"
+                         aria-label="Оператор не выбран. Нажмите для входа">
+                        <svg class="operator-chip-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <circle cx="8" cy="4.8" r="2.4"></circle>
+                            <path d="M3.1 13.2c.35-2.45 2.05-3.8 4.9-3.8s4.55 1.35 4.9 3.8"></path>
+                        </svg>
+                        <span class="operator-chip-name is-empty" id="operator-current-name">НЕ ВЫБРАН</span>
+                    </div>
+                </div>
 
                 <!-- Пороги правил выбранной (главной) камеры: над кнопками
                      ручного управления лентой. Высота блока фиксирована —
@@ -200,16 +220,12 @@
                 <section id="thresholds-panel" class="thresholds-panel" data-slot-mode="batches"
                          data-ui-block="thresholds" aria-label="Пороги правил">
                     <div id="batches-view" class="batches-view">
-                        <div class="panel-section-title">ПАРТИИ</div>
                         <div id="batch-create" class="batch-create">
-                            <div><input id="batch-id-input" maxlength="50" aria-label="ID партии, необязательно" placeholder="ID или оставить пустым"><button id="batch-open" class="btn btn-sm btn-ok" title="Открыть партию" aria-label="Открыть партию"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+                            <div><input id="batch-id-input" maxlength="50" aria-label="ID партии, необязательно" placeholder="ID или оставить пустым"><button id="batch-open" class="btn btn-sm btn-ok" aria-label="Открыть партию"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
                         </div>
                         <div id="batch-list" class="batch-list"></div>
                     </div>
                     <div class="thresholds-view">
-                    <div class="thresholds-head">
-                        <span class="thresholds-title">ПОРОГИ ПРАВИЛ</span>
-                    </div>
                     <div id="thresholds-body" class="thresholds-body"></div>
                     <div class="thresholds-actions">
                         <span id="thresholds-status" class="thresholds-status" aria-live="polite"></span>
@@ -221,7 +237,6 @@
                      паузы инспекции в секундах. Меняются только на
                      остановленной линии; доступность показана в шапке. -->
                 <div class="line-settings" data-ui-block="line-settings">
-                    <div class="panel-section-title">ПАРАМЕТРЫ</div>
                     <div class="line-setting">
                         <div class="line-setting-row">
                             <label class="line-setting-name" for="conveyor-speed">Скорость ленты</label>
@@ -251,13 +266,13 @@
                     </div>
                     <div class="jog-dpad jog-dpad-hold">
                         <button class="jog-dpad-btn jog-hold-btn" data-direction="-" disabled
-                                aria-label="Двигать ленту назад" title="Удерживайте для движения назад">
+                                aria-label="Двигать ленту назад">
                             <svg class="jog-hold-arrow" viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M15 5 L8 12 L15 19"></path>
                             </svg>
                         </button>
                         <button class="jog-dpad-btn jog-hold-btn" data-direction="+" disabled
-                                aria-label="Двигать ленту вперёд" title="Удерживайте для движения вперёд">
+                                aria-label="Двигать ленту вперёд">
                             <svg class="jog-hold-arrow" viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M9 5 L16 12 L9 19"></path>
                             </svg>
@@ -270,37 +285,57 @@
         </main>
 
         <footer class="footer" data-ui-block="controls-footer">
-            <div class="buttons">
-                <button id="btn-start" class="btn btn-start" disabled>
-                    <svg id="start-lock-icon" class="start-lock-icon is-hidden" viewBox="0 0 16 16" aria-hidden="true">
-                        <rect x="3" y="7" width="10" height="8" rx="1.5"></rect>
-                        <path d="M5.5 7V4.8a2.5 2.5 0 0 1 5 0V7"></path>
-                    </svg>
-                    <span id="start-label">ПУСК</span>
-                </button>
-                <button id="btn-pause" class="btn btn-pause is-hidden" disabled>ПАУЗА</button>
-                <button id="btn-resume" class="btn btn-resume is-hidden" disabled>ПРОДОЛЖИТЬ</button>
-                <button id="btn-stop"  class="btn btn-stop is-hidden" disabled>СТОП</button>
-                <button id="btn-exit"  class="btn btn-exit" disabled>ВЫХОД</button>
+            <div class="footer-left">
+                <div class="buttons footer-controls footer-controls-left">
+                    <button id="btn-main" class="btn control-btn btn-ok is-hidden" data-command="start" hidden disabled aria-label="ПУСК" aria-hidden="true" aria-disabled="true" tabindex="-1">
+                        <svg id="glyph-start" class="control-glyph is-active" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M4.2 2.8L13 8L4.2 13.2V2.8Z"></path>
+                        </svg>
+                        <svg id="glyph-pause" class="control-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                            <rect x="3.8" y="3.2" width="3" height="9.6" rx="0.8"></rect>
+                            <rect x="9.2" y="3.2" width="3" height="9.6" rx="0.8"></rect>
+                        </svg>
+                        <svg id="glyph-resume" class="control-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                            <rect x="3.4" y="3.2" width="1.8" height="9.6" rx="0.6"></rect>
+                            <path d="M6.2 2.8L13 8L6.2 13.2V2.8Z"></path>
+                        </svg>
+                    </button>
+                    <button id="btn-stop" class="btn control-btn btn-bad footer-stop-control is-hidden" type="button"
+                            data-command="stop" data-stop-state="hidden" hidden disabled aria-label="СТОП" aria-hidden="true" aria-disabled="true" tabindex="-1">
+                        <svg id="glyph-stop" class="control-glyph is-active" viewBox="0 0 16 16" aria-hidden="true">
+                            <rect x="3.8" y="3.8" width="8.4" height="8.4" rx="1.4"></rect>
+                        </svg>
+                    </button>
+                </div>
             </div>
             <div class="footer-services">
-                <div class="footer-operator" id="operator-status-group" data-ui-block="footer-operator">
-                    <div class="operator-chip" id="operator-chip" title="Оператор текущей партии">
-                        <span class="footer-archive-label">ОПЕРАТОР</span>
-                        <span class="operator-chip-name is-empty" id="operator-current-name">НЕ ВЫБРАН</span>
-                    </div>
-                    <button id="operator-change-btn" class="btn btn-sm btn-accent is-hidden" type="button" disabled
-                            title="Сменить оператора (доступно до начала партии)">СМЕНИТЬ</button>
+                <div class="footer-yolo footer-action-group is-hidden" id="yolo-export-group"
+                     data-ui-block="footer-yolo" aria-hidden="true">
+                    <button id="yolo-export-open" class="btn btn-archive-settings btn-yolo-queue footer-service-button"
+                            type="button" disabled aria-label="Очередь кадров для разметчика YOLO">
+                        <span class="yolo-wordmark-icon" aria-hidden="true">YOLO</span>
+                        <span id="yolo-queue-count" class="yolo-queue-count is-hidden" aria-hidden="true">0</span>
+                    </button>
                 </div>
-                <div class="footer-yolo is-hidden" id="yolo-export-group" data-ui-block="footer-yolo">
-                    <span class="footer-archive-label">ДЛЯ РАЗМЕТЧИКА</span>
-                    <button id="yolo-export-open" class="btn btn-archive-settings btn-yolo-queue" type="button" disabled>YOLO · 0</button>
-                </div>
-                <div class="footer-archive" id="archive-settings-group" data-ui-block="footer-archive">
-                    <span class="footer-archive-label">АРХИВ ПАРТИЙ</span>
-                    <button id="archive-settings-open" class="btn btn-archive-settings" disabled>АРХИВ</button>
+                <div class="footer-archive footer-action-group is-hidden" id="archive-settings-group"
+                     data-ui-block="footer-archive" aria-hidden="true">
+                    <button id="archive-settings-open" class="btn btn-archive-settings footer-service-button" disabled
+                            aria-label="Настройки архива партий">
+                        <svg class="btn-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <rect x="2" y="3" width="12" height="3.2" rx="1"></rect>
+                            <path d="M3 6.2v6.3a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6.2"></path>
+                            <path d="M6.5 9.3h3"></path>
+                        </svg>
+                    </button>
                 </div>
             </div>
+            <button id="btn-exit" class="btn btn-bad footer-exit-control footer-action-group is-hidden" type="button"
+                    data-command="exit" disabled aria-label="ВЫХОД" aria-hidden="true" aria-disabled="true">
+                <svg class="btn-svg footer-exit-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M13.5 21H5V3h8.5v5M13.5 16v5"></path>
+                    <path d="M10 12h10m-4-4 4 4-4 4"></path>
+                </svg>
+            </button>
         </footer>
     </div>
 
@@ -314,20 +349,11 @@
             </div>
             <div class="archive-settings-body">
                 <div class="archive-settings-row archive-settings-path-row">
-                    <label for="archive-root-path">ПАПКА ХРАНЕНИЯ</label>
+                    <label for="archive-root-path">ПАПКА ХРАНЕНИЯ ПАРТИЙ</label>
                     <div class="archive-settings-path-controls">
                         <input id="archive-root-path" type="text" autocomplete="off" spellcheck="false" placeholder="D:\\InspectionArchive">
                         <button id="archive-pick-folder" class="btn btn-sm" type="button">ВЫБРАТЬ</button>
                     </div>
-                </div>
-                <div id="archive-settings-validation" class="archive-settings-validation"></div>
-                <div class="archive-settings-batch">
-                    <span>ТЕКУЩАЯ ПАРТИЯ: <b id="archive-batch-id">—</b></span>
-                    <span>ГОДНОЕ <b id="archive-batch-good">0</b></span>
-                    <span>БРАК <b id="archive-batch-bad">0</b></span>
-                    <span>ЗАЧИСТКА <b id="archive-batch-cleanup">0</b></span>
-                    <span class="archive-settings-operator">ОПЕРАТОР: <b id="archive-batch-operator">—</b></span>
-                    <span class="archive-settings-retention">ИЗОБРАЖЕНИЯ В ПАРТИИ: ПОСЛЕДНИЕ <b id="archive-batch-retained">10</b> КОРПУСОВ</span>
                 </div>
             </div>
             <div class="archive-settings-actions">
@@ -398,12 +424,9 @@
 
             <div class="yolo-mark-footer">
                 <div class="yolo-tool-group">
-                    <button id="yolo-tool-polygon" class="btn btn-sm yolo-tool-btn is-active" type="button"
-                            title="Свободная замкнутая обводка дефекта">ОБВОДКА</button>
-                    <button id="yolo-tool-bbox" class="btn btn-sm yolo-tool-btn" type="button"
-                            title="Прямоугольная рамка вокруг дефекта">РАМКА</button>
-                    <button id="yolo-mark-undo" class="btn btn-sm" type="button" disabled
-                            title="Отменить последнюю обводку (Ctrl+Z)">ОТМЕНИТЬ ШАГ</button>
+                    <button id="yolo-tool-polygon" class="btn btn-sm yolo-tool-btn is-active" type="button">ОБВОДКА</button>
+                    <button id="yolo-tool-bbox" class="btn btn-sm yolo-tool-btn" type="button">РАМКА</button>
+                    <button id="yolo-mark-undo" class="btn btn-sm" type="button" disabled>ОТМЕНИТЬ ШАГ</button>
                     <button id="yolo-mark-clear" class="btn btn-sm" type="button" disabled>ОЧИСТИТЬ</button>
                 </div>
                 <div class="yolo-comment-wrap">
@@ -463,7 +486,11 @@
                     <h2 id="operator-modal-title" class="operator-title">ВХОД В СИСТЕМУ</h2>
                     <span id="operator-modal-subtitle" class="operator-subtitle">Введите своё ФИО или выберите пользователя для текущей партии</span>
                 </div>
-                <button id="operator-modal-close" class="btn btn-icon operator-close-btn is-hidden" type="button" aria-label="Закрыть">&times;</button>
+                <button id="operator-modal-close" class="btn btn-icon operator-close-btn is-hidden" type="button" aria-label="Закрыть">
+                    <svg class="operator-cross-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M4 4l8 8M12 4l-8 8"></path>
+                    </svg>
+                </button>
             </div>
             <form id="operator-form" class="operator-body" autocomplete="off">
                 <div class="operator-field">
@@ -478,27 +505,33 @@
                 </div>
                 <div id="operator-error" class="operator-error is-hidden" role="alert"></div>
                 <div class="operator-actions">
-                    <button id="operator-exit-btn" class="btn btn-bad" type="button">ВЫХОД</button>
-                    <button id="operator-cancel-btn" class="btn is-hidden" type="button">ОТМЕНА</button>
+                    <button id="operator-exit-btn" class="btn btn-bad btn-icon-action" type="button" aria-label="ВЫХОД">
+                        <svg class="modal-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M3.2 3.2h1.9v9.6H3.2z"></path>
+                            <path d="M6.8 7.1h4.1v1.8H6.8z"></path>
+                            <path d="M9.7 4.6L14 8l-4.3 3.4V4.6Z"></path>
+                        </svg>
+                    </button>
                     <button id="operator-submit-btn" class="btn btn-ok" type="submit">ВОЙТИ</button>
+                    <button id="operator-cancel-btn" class="btn is-hidden" type="button">ОТМЕНА</button>
                 </div>
             </form>
         </section>
     </div>
 
-    <script src="/static/js/core.js?v=64"></script>
-    <script src="/static/js/boot.js?v=34"></script>
-    <script src="/static/js/diagnostics.js?v=53"></script>
-    <script src="/static/js/status.js?v=72"></script>
-    <script src="/static/js/controls.js?v=42"></script>
-    <script src="/static/js/thresholds.js?v=22"></script>
-    <script src="/static/js/cameras.js?v=46"></script>
-    <script src="/static/js/jog.js?v=41"></script>
-    <script src="/static/js/history.js?v=40"></script>
-    <script src="/static/js/archive.js?v=4"></script>
-    <script src="/static/js/operator.js?v=1"></script>
-    <script src="/static/js/batches.js?v=19"></script>
-    <script src="/static/js/yolo-feedback.js?v=5"></script>
-    <script src="/static/js/bootstrap.js?v=40"></script>
+    <script src="/static/js/core.js?v=74"></script>
+    <script src="/static/js/boot.js?v=35"></script>
+    <script src="/static/js/diagnostics.js?v=61"></script>
+    <script src="/static/js/status.js?v=79"></script>
+    <script src="/static/js/controls.js?v=64"></script>
+    <script src="/static/js/thresholds.js?v=30"></script>
+    <script src="/static/js/cameras.js?v=51"></script>
+    <script src="/static/js/jog.js?v=46"></script>
+    <script src="/static/js/history.js?v=41"></script>
+    <script src="/static/js/archive.js?v=7"></script>
+    <script src="/static/js/operator.js?v=8"></script>
+    <script src="/static/js/batches.js?v=33"></script>
+    <script src="/static/js/yolo-feedback.js?v=10"></script>
+    <script src="/static/js/bootstrap.js?v=45"></script>
 </body>
 </html>

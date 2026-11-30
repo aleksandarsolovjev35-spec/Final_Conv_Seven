@@ -9,16 +9,28 @@ from fastapi import HTTPException, Response
 from fastapi.responses import JSONResponse
 
 
+def _require_yolo_outside_selected_batch(server) -> None:
+    with server.lock:
+        selected = bool(server.batch_selected)
+    if selected:
+        raise HTTPException(
+            status_code=409,
+            detail="Функции YOLO доступны только без выбранной партии",
+        )
+
+
 def setup_yolo_routes(app, server):
 
     @app.get("/api/yolo-tasks/summary")
     async def api_yolo_summary():
+        _require_yolo_outside_selected_batch(server)
         store = server.get_yolo_store()
         summary = await asyncio.to_thread(store.get_summary)
         return JSONResponse(summary)
 
     @app.get("/api/yolo-tasks/classes/{role}")
     async def api_yolo_role_classes(role: str):
+        _require_yolo_outside_selected_batch(server)
         from inspection.yolo_feedback import (
             CAMERA_ROLE_LABELS_RU,
             get_role_classes,
@@ -36,6 +48,7 @@ def setup_yolo_routes(app, server):
 
     @app.post("/api/yolo-tasks/snapshot")
     async def api_yolo_create_snapshot(payload: dict | None = None):
+        _require_yolo_outside_selected_batch(server)
         data = payload or {}
         role = str(data.get("role") or "").strip().upper()
         try:
@@ -71,6 +84,7 @@ def setup_yolo_routes(app, server):
         snapshot_id: str,
         kind: str = "overlay",
     ):
+        _require_yolo_outside_selected_batch(server)
         jpeg = server.get_yolo_snapshot_jpeg(snapshot_id, kind)
         if jpeg is None:
             raise HTTPException(404, "Снимок для разметки не найден или устарел")
@@ -85,6 +99,7 @@ def setup_yolo_routes(app, server):
 
     @app.post("/api/yolo-tasks/save")
     async def api_yolo_save_task(payload: dict | None = None):
+        _require_yolo_outside_selected_batch(server)
         data = payload or {}
         snapshot_id = str(data.get("snapshot_id") or "").strip()
         marks = data.get("marks")
@@ -126,6 +141,7 @@ def setup_yolo_routes(app, server):
 
     @app.get("/api/yolo-tasks/item/{task_id}/image")
     async def api_yolo_item_image(task_id: str, kind: str = "hint"):
+        _require_yolo_outside_selected_batch(server)
         store = server.get_yolo_store()
         actual_kind = "clean" if kind == "clean" else "hint"
         path = await asyncio.to_thread(
@@ -142,6 +158,7 @@ def setup_yolo_routes(app, server):
 
     @app.post("/api/yolo-tasks/item/{task_id}/delete")
     async def api_yolo_delete_item(task_id: str):
+        _require_yolo_outside_selected_batch(server)
         store = server.get_yolo_store()
         deleted = await asyncio.to_thread(store.delete_task, task_id)
         if not deleted:
@@ -157,6 +174,7 @@ def setup_yolo_routes(app, server):
         scope: str = "pending",
         mark_exported: int = 1,
     ):
+        _require_yolo_outside_selected_batch(server)
         only_pending = str(scope or "pending").lower() != "all"
         store = server.get_yolo_store()
         try:

@@ -32,7 +32,6 @@
 /* Не перекрываем ограничение высоты из blocks.css: иначе панель росла
    до полного списка, а внутреннему scroll-контейнеру было нечего прокручивать. */
 
-#view-mode-toggle,
 .mode-badge {
     transition:
         opacity 160ms var(--ease),
@@ -41,14 +40,6 @@
         color var(--t-normal) var(--ease),
         border-color var(--t-normal) var(--ease),
         background-color var(--t-normal) var(--ease);
-}
-
-#view-mode-toggle.is-faded {
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(4px);
-    pointer-events: none;
-    transition-delay: 0s, 0s, 180ms, 0s, 0s, 0s;
 }
 
 .mode-badge.is-faded {
@@ -79,7 +70,6 @@
 
 @media (prefers-reduced-motion: reduce) {
     .ui-collapse,
-    #view-mode-toggle,
     .mode-badge {
         transition-duration: 1ms !important;
     }

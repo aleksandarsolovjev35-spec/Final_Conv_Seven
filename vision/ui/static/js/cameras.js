@@ -3,11 +3,60 @@
 // - mainBuffer sequence для избежания перекрёстных загрузок
 'use strict';
 
-// ─── Измерительная сетка на основном кадре ─────────────────────
-// Сетка рисуется CSS-слоем поверх видео: кадры, архив и разметка
-// моделей остаются чистыми. Состояние запоминается в браузере.
+// ─── Измерительная сетка в окне основной камеры ────────────────
+// Сетка растягивается до внутренних границ окна камеры, включая полосы
+// object-fit: contain. Это только CSS-слой: кадры, архив и разметка моделей
+// остаются чистыми. Состояние запоминается в браузере.
 
 const CAMERA_GRID_STORAGE_KEY = 'hmi.cameraGrid';
+let cameraGridResizeObserver = null;
+
+function syncCameraGridGeometry() {
+    const grid = document.getElementById('camera-grid');
+    const image = els.mainCamera;
+    const container = els.cameraContainer;
+    if (!grid || !image || !container) return;
+
+    const imageRect = image.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    if (
+        imageRect.width <= 0
+        || imageRect.height <= 0
+        || containerRect.width <= 0
+        || containerRect.height <= 0
+    ) {
+        grid.style.width = '0px';
+        grid.style.height = '0px';
+        return;
+    }
+
+    const containerStyle = window.getComputedStyle(container);
+    const borderLeft = Number.parseFloat(containerStyle.borderLeftWidth) || 0;
+    const borderTop = Number.parseFloat(containerStyle.borderTopWidth) || 0;
+
+    // The image element fills the camera window. Position its full box (not
+    // only the contained bitmap) relative to the container's padding edge.
+    grid.style.left = `${imageRect.left - containerRect.left - borderLeft}px`;
+    grid.style.top = `${imageRect.top - containerRect.top - borderTop}px`;
+    grid.style.width = `${imageRect.width}px`;
+    grid.style.height = `${imageRect.height}px`;
+}
+
+function setupCameraGridGeometry() {
+    const container = els.cameraContainer;
+    const image = els.mainCamera;
+    if (!container || !image) return;
+
+    image.addEventListener('load', syncCameraGridGeometry);
+    image.addEventListener('error', syncCameraGridGeometry);
+    window.addEventListener('resize', syncCameraGridGeometry, {passive: true});
+
+    if (typeof ResizeObserver !== 'undefined') {
+        cameraGridResizeObserver = new ResizeObserver(syncCameraGridGeometry);
+        cameraGridResizeObserver.observe(container);
+    }
+    syncCameraGridGeometry();
+}
 
 function cameraGridEnabled() {
     try {
@@ -38,6 +87,7 @@ function setCameraGrid(enabled) {
 function setupGridToggle() {
     const button = document.getElementById('grid-toggle');
     applyCameraGrid(cameraGridEnabled());
+    setupCameraGridGeometry();
     if (!button) return;
     button.addEventListener('click', () => {
         setCameraGrid(!button.classList.contains('is-on'));
@@ -87,15 +137,17 @@ function viewModeAllowed() {
 }
 
 function updateViewModeControls() {
-    const visible = viewModeContextVisible() && !state.offline;
     const allowed = viewModeAllowed();
-    if (els.viewModeToggle) {
-        els.viewModeToggle.classList.toggle('is-faded', !visible);
-        els.viewModeToggle.disabled = !allowed;
-        els.viewModeToggle.textContent = state.mode === 'RULES'
-            ? 'ПРАВИЛА' : 'МОДЕЛИ';
-        els.viewModeToggle.setAttribute('aria-pressed', state.mode === 'RULES' ? 'true' : 'false');
-    }
+    const camera = els.mainCamera;
+    const container = els.cameraContainer;
+    if (container) container.classList.toggle('mode-toggle-available', allowed);
+    if (!camera) return;
+
+    const currentMode = state.mode === 'RAW' ? 'модели' : 'правила';
+    camera.setAttribute('aria-label', `Переключить отображение. Сейчас: ${currentMode}`);
+    camera.setAttribute('aria-pressed', state.mode === 'RULES' ? 'true' : 'false');
+    camera.setAttribute('aria-disabled', allowed ? 'false' : 'true');
+    camera.setAttribute('tabindex', allowed ? '0' : '-1');
 }
 
 function applyModeUI() {
@@ -138,8 +190,24 @@ async function toggleMode() {
 }
 
 function setupViewModeControls() {
-    if (!els.viewModeToggle) return;
-    els.viewModeToggle.addEventListener('click', toggleMode);
+    const image = els.mainCamera;
+    const container = els.cameraContainer;
+    if (!image || !container) return;
+
+    container.addEventListener('click', event => {
+        if (event.button !== 0) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest('button, a, input, select, textarea')) return;
+        if (!viewModeAllowed()) return;
+        toggleMode();
+    });
+
+    image.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (!viewModeAllowed()) return;
+        event.preventDefault();
+        toggleMode();
+    });
     updateViewModeControls();
 }
 
@@ -243,10 +311,47 @@ function renderPreviewStrip() {
     els.previewStrip.querySelectorAll('.preview-cam img').forEach(requestPreviewImage);
 }
 
-function selectCamera(role) {
-    if (state.selectedAnalysisActive || state.selectedAnalysisPending) return;
+async function selectCamera(role) {
+    if (state.selectedAnalysisPending) return;
     if (!state.cameras.includes(role)) return;
     if (state.currentCamera === role) return;
+
+    if (state.selectedAnalysisActive) {
+        const analysisButtonWasDisabled = els.analyzeSelectedFrame?.disabled;
+        state.selectedAnalysisPending = true;
+        if (els.analyzeSelectedFrame) els.analyzeSelectedFrame.disabled = true;
+        if (typeof updateThresholdsPanel === 'function') updateThresholdsPanel();
+        updateViewModeControls();
+        clearControlError();
+
+        let released = null;
+        try {
+            released = await apiPost('/api/diagnostics/selected/release', true);
+        } catch (error) {
+            console.warn('[camera] Could not release selected frame:', error);
+        } finally {
+            state.selectedAnalysisPending = false;
+        }
+        if (!released) {
+            if (els.analyzeSelectedFrame && analysisButtonWasDisabled !== undefined) {
+                els.analyzeSelectedFrame.disabled = analysisButtonWasDisabled;
+            }
+            if (typeof updateThresholdsPanel === 'function') updateThresholdsPanel();
+            updateViewModeControls();
+            requestImmediateStatus();
+            return;
+        }
+
+        state.selectedAnalysisActive = false;
+        state.selectedAnalysisRole = null;
+        if (els.analyzeSelectedFrame) {
+            els.analyzeSelectedFrame.disabled = true;
+            els.analyzeSelectedFrame.setAttribute('aria-label', 'Анализ кадра');
+            els.analyzeSelectedFrame.setAttribute('aria-pressed', 'false');
+        }
+        updateViewModeControls();
+    }
+
     state.currentCamera = role;
     if (els.previewStrip) {
         els.previewStrip.querySelectorAll('.preview-cam').forEach(el => {

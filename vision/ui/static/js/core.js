@@ -6,7 +6,7 @@
 
 // ─── Config ──────────────────────────────────────────────────
 
-const BOOT_INTERVAL        = 150;
+const BOOT_INTERVAL        = 80;
 const STATUS_INTERVAL_FAST   = 100;
 const STATUS_INTERVAL_MOTION = 60;
 const STATUS_INTERVAL_IDLE   = 500;
@@ -45,8 +45,8 @@ const CATEGORY_LABELS = {
     UNKNOWN: 'НЕ ОПРЕДЕЛЕНО',
 };
 
-const UI_READY_TIMEOUT   = 20000;
-const UI_READY_CHECK_INT = 100;
+const UI_READY_TIMEOUT   = 8000;
+const UI_READY_CHECK_INT = 40;
 
 // ─── State ───────────────────────────────────────────────────
 
@@ -75,6 +75,8 @@ const state = {
 
     statusReceived:      false,
     jogReceived:         false,
+    batchListRendered:   false,
+    thresholdsRendered:  false,
     uiRevealed:          false,
 
     jogActive:           false,
@@ -93,7 +95,6 @@ const state = {
     selectedAnalysisRole:   null,
     selectedAnalysisPending: false,
 
-    liveFps:              0.0,
     // Backend сообщает целевой режим, но изображение меняется асинхронно.
     // Бейдж использует displayedFrameKind — режим кадра, уже загруженного в
     // главное окно, а не только состояние камеры на сервере.
@@ -152,7 +153,6 @@ const els = {
     modeBadge:        $('mode-badge'),
     mainCamera:       $('main-camera'),
     cameraOverlay:    $('camera-overlay'),
-    viewModeToggle:   $('view-mode-toggle'),
     analyzeSelectedFrame: $('analyze-selected-frame'),
     cameraContainer:  null,
 
@@ -172,8 +172,9 @@ const els = {
     statInline:       $('stat-inline'),
     lineCells:        $('line-cells'),
     processPhaseLabel: $('process-phase-label'),
+    processPhaseReel: $('process-phase-reel'),
+    processPhaseAnnounce: $('process-phase-announce'),
     processPhaseStep: $('process-phase-step'),
-    processStageTrack: $('process-stage-track'),
 
     jogPanel:         $('jog-panel'),
     jogModeSwitch:    $('jog-mode-switch'),
@@ -189,19 +190,11 @@ const els = {
     archivePickFolder: $('archive-pick-folder'),
     archiveSettingsSave: $('archive-settings-save'),
     archiveRootPath: $('archive-root-path'),
-    archiveSettingsValidation: $('archive-settings-validation'),
     archiveSettingsStatus: $('archive-settings-status'),
-    archiveBatchId: $('archive-batch-id'),
-    archiveBatchGood: $('archive-batch-good'),
-    archiveBatchBad: $('archive-batch-bad'),
-    archiveBatchCleanup: $('archive-batch-cleanup'),
-    archiveBatchOperator: $('archive-batch-operator'),
-    archiveBatchRetained: $('archive-batch-retained'),
 
     operatorStatusGroup:  $('operator-status-group'),
     operatorChip:         $('operator-chip'),
     operatorCurrentName:  $('operator-current-name'),
-    operatorChangeBtn:    $('operator-change-btn'),
     operatorModal:        $('operator-modal'),
     operatorModalBackdrop: $('operator-modal-backdrop'),
     operatorModalTitle:   $('operator-modal-title'),
@@ -216,9 +209,7 @@ const els = {
     operatorCancelBtn:    $('operator-cancel-btn'),
     operatorSubmitBtn:    $('operator-submit-btn'),
 
-    btnStart:         $('btn-start'),
-    btnPause:         $('btn-pause'),
-    btnResume:        $('btn-resume'),
+    btnMain:          $('btn-main'),
     btnStop:          $('btn-stop'),
     btnExit:          $('btn-exit'),
 
@@ -383,7 +374,6 @@ function setIfChanged(el, value, animate = true) {
 function cameraRoleLabel(role) { return CAMERA_ROLE_LABELS[role] || role || '—'; }
 function lineStateLabel(value) { return LINE_STATE_LABELS[String(value || '').toUpperCase()] || value || '—'; }
 function categoryLabel(value) { return CATEGORY_LABELS[String(value || '').toUpperCase()] || value || '—'; }
-function formatFrameRate(value) { const n = Math.round(Number(value || 0)); return `${n} КАДР/С`; }
 // Немедленный статус — отменяет запланированный тик и делает внеплановый запрос
 let _statusLoopTimer = null;
 let _statusImmediatePending = false;

@@ -12,12 +12,14 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 from inspection.part_archive import PartArchive
 from json_sender import (
     TARGET_JSON_NAME,
+    _default_local_queue_dir,
     copy_json_to_local_queue,
     is_remote_available,
     scan_and_send_all_batches,
@@ -40,6 +42,26 @@ class JsonSenderTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_default_local_queue_dir_is_platform_safe_and_configurable(self):
+        home = Path("/home/test-user")
+        queue = _default_local_queue_dir(
+            platform="posix", environ={}, home=home,
+        )
+        self.assertEqual(
+            queue,
+            home / ".local" / "share" / "conveyor_three" / "Protocols" / "json",
+        )
+        configured = _default_local_queue_dir(
+            platform="posix",
+            environ={"CONVEYOR_JSON_QUEUE_DIR": "/tmp/analytics-queue"},
+            home=home,
+        )
+        self.assertEqual(configured, Path("/tmp/analytics-queue"))
+        self.assertEqual(
+            str(_default_local_queue_dir(platform="nt", environ={}, home=home)),
+            r"C:\Users\User\Desktop\Protocols\json",
+        )
 
     def make_batch(self, name, *, root=None, payload=None):
         batch_dir = (root or self.archive_root) / "2026-09-29" / name
@@ -141,6 +163,57 @@ class JsonSenderTest(unittest.TestCase):
         for name in ("batch_a", "batch_b"):
             remote = self.remote_root / name / TARGET_JSON_NAME
             self.assertEqual(self.read_json(remote)["batch_id"], name)
+
+    def test_default_sync_also_reads_legacy_posix_queue(self):
+        legacy = self.queue_dir / "legacy-windows-path"
+        legacy_file = legacy / "old_batch" / TARGET_JSON_NAME
+        legacy_file.parent.mkdir(parents=True)
+        legacy_file.write_text(
+            json.dumps({"batch_id": "old_batch"}), encoding="utf-8",
+        )
+        self.remote_root.mkdir()
+
+        with (
+            mock.patch("json_sender.LOCAL_QUEUE_DIR", self.queue_dir / "current"),
+            mock.patch("json_sender.LEGACY_LOCAL_QUEUE_DIR", legacy),
+        ):
+            delivered = sync_local_queue(remote_root=self.remote_root)
+
+        self.assertEqual(delivered, 1)
+        self.assertTrue(legacy_file.exists())
+        self.assertEqual(
+            self.read_json(self.remote_root / "old_batch" / TARGET_JSON_NAME)["batch_id"],
+            "old_batch",
+        )
+
+    def test_sync_prefers_current_queue_copy_over_legacy_duplicate(self):
+        current_path = self.queue_dir / "current" / "same_batch" / TARGET_JSON_NAME
+        legacy_path = self.queue_dir / "legacy" / "same_batch" / TARGET_JSON_NAME
+        current_path.parent.mkdir(parents=True)
+        legacy_path.parent.mkdir(parents=True)
+        current_path.write_text(
+            json.dumps({"batch_id": "same_batch", "version": 2}),
+            encoding="utf-8",
+        )
+        legacy_path.write_text(
+            json.dumps({"batch_id": "same_batch", "version": 1}),
+            encoding="utf-8",
+        )
+        self.remote_root.mkdir()
+
+        with (
+            mock.patch("json_sender.LOCAL_QUEUE_DIR", current_path.parents[1]),
+            mock.patch("json_sender.LEGACY_LOCAL_QUEUE_DIR", legacy_path.parents[1]),
+        ):
+            delivered = sync_local_queue(remote_root=self.remote_root)
+
+        self.assertEqual(delivered, 1)
+        self.assertEqual(
+            self.read_json(self.remote_root / "same_batch" / TARGET_JSON_NAME)["version"],
+            2,
+        )
+        # Reading the legacy queue must never consume or delete its saved file.
+        self.assertTrue(legacy_path.exists())
 
     def test_sync_local_queue_without_queue_dir(self):
         delivered = sync_local_queue(
@@ -245,6 +318,26 @@ class JsonSenderTest(unittest.TestCase):
         )
 
         self.assertEqual(delivered, 1)
+        self.assertTrue(
+            (self.remote_root / "batch_pending" / TARGET_JSON_NAME).exists()
+        )
+
+    def test_scan_skips_non_object_manifest_and_still_syncs_pending_queue(self):
+        bad_batch = self.make_batch("bad_manifest")
+        (bad_batch / TARGET_JSON_NAME).write_text("[]", encoding="utf-8")
+        self.queued("batch_pending")
+        self.remote_root.mkdir()
+
+        delivered = scan_and_send_all_batches(
+            self.archive_root,
+            queue_dir=self.queue_dir,
+            remote_root=self.remote_root,
+        )
+
+        self.assertEqual(delivered, 1)
+        self.assertFalse(
+            (self.remote_root / "bad_manifest" / TARGET_JSON_NAME).exists()
+        )
         self.assertTrue(
             (self.remote_root / "batch_pending" / TARGET_JSON_NAME).exists()
         )
