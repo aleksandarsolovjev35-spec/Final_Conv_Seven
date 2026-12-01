@@ -9,15 +9,20 @@ import unittest
 
 import numpy as np
 
-import camera_io
 from camera_io import CameraError, Cameras
+
+# «Нормальный» кадр: горизонтальный градиент, у него есть и яркость, и разброс.
+_RAMP = np.linspace(40, 200, 1280, dtype=np.float32)[None, :, None]
+FRAME = np.repeat(np.repeat(_RAMP, 720, axis=0), 3, axis=2).astype(np.uint8)
 
 
 class FakeCapture:
-    """Камера-заглушка. mode: ok | hang | black | small | no_frame | closed."""
+    """mode: ok | black | grey | dim | late | small | no_frame | closed | hang."""
 
     def __init__(self, mode="ok"):
         self.mode = mode
+        self.reads = 0
+        self.become_black_after = None      # имитация отказа посреди работы
         self.sets = []
 
     def isOpened(self):
@@ -29,31 +34,44 @@ class FakeCapture:
 
     def grab(self):
         if self.mode == "hang":
-            time.sleep(30)                   # драйвер «задумался» навсегда
+            time.sleep(30)                  # драйвер «задумался» навсегда
         return True
 
     def read(self):
         if self.mode == "hang":
             time.sleep(30)
+        self.reads += 1
+        if self.become_black_after is not None and self.reads > self.become_black_after:
+            return True, np.zeros_like(FRAME)
         if self.mode == "black":
-            return True, np.zeros((720, 1280, 3), np.uint8)
+            return True, np.zeros_like(FRAME)
+        if self.mode == "grey":
+            return True, np.full_like(FRAME, 128)
+        if self.mode == "dim":              # темно, но блик виден — это норма
+            frame = np.zeros_like(FRAME)
+            frame[300:420, 400:900] = 200
+            return True, frame
+        if self.mode == "late" and self.reads <= 2:   # автоэкспозиция не устоялась
+            return True, np.zeros_like(FRAME)
         if self.mode == "small":
             return True, np.zeros((360, 640, 3), np.uint8)
         if self.mode == "no_frame":
             return False, None
-        return True, np.full((720, 1280, 3), 128, np.uint8)
+        return True, FRAME.copy()
 
     def release(self):
         pass
 
 
-def make(modes, timeout=0.2):
+def make(modes, timeout=0.2, probe_attempts=1):
     """Cameras на заглушках: modes = {"INPUT_LEFT": "ok", ...}."""
     return Cameras(
         {role: role for role in modes},      # вместо индексов — сами роли
         timeout=timeout,
         attempts=1,
         retry_delay=0.0,
+        probe_attempts=probe_attempts,
+        probe_delay=0.0,
         capture_factory=lambda cam_id: FakeCapture(modes[cam_id]),
     )
 
@@ -66,8 +84,47 @@ class CameraIOTest(unittest.TestCase):
         self.assertEqual(set(frames), {"INPUT_LEFT", "INPUT_RIGHT"})
         self.assertEqual(frames["INPUT_LEFT"].shape, (720, 1280, 3))
 
+    def test_open_reports_brightness(self):
+        cams = make({"TOP": "ok"})
+        stats = cams.last_stats["TOP"]
+        self.assertGreater(stats["mean"], 5)
+        self.assertGreater(stats["p99"], 12)
+        self.assertGreater(stats["std"], 1)
+
+    def test_black_frame_fails_at_open(self):
+        with self.assertRaises(CameraError) as ctx:
+            make({"TOP": "black"})
+        self.assertIn("чёрный", str(ctx.exception))
+        self.assertIn("TOP", str(ctx.exception))
+
+    def test_uniform_grey_frame_fails(self):
+        with self.assertRaises(CameraError) as ctx:
+            make({"SPIDER_IN": "grey"})
+        self.assertIn("без деталей", str(ctx.exception))
+
+    def test_late_exposure_is_ok(self):
+        """Два первых кадра чёрные — это норма, ждём валидный."""
+        cams = make({"TOP": "late"}, probe_attempts=5)
+        self.assertEqual(cams.caps["TOP"].reads, 3)
+        self.assertEqual(cams.grab("TOP")["TOP"].shape, (720, 1280, 3))
+
+    def test_dim_frame_with_bright_spot_is_ok(self):
+        cams = make({"TOP": "dim"})
+        self.assertEqual(cams.grab("TOP")["TOP"].shape, (720, 1280, 3))
+
+    def test_black_frame_mid_run_faults(self):
+        """Камера ослепла после открытия: ошибка, поток при этом жив."""
+        cams = make({"TOP": "ok", "SPIDER_IN": "ok"})
+        cams.caps["TOP"].become_black_after = 1     # один кадр уже снят пробой
+        with self.assertRaises(CameraError) as ctx:
+            cams.grab("TOP")
+        self.assertIn("чёрный", str(ctx.exception))
+        self.assertFalse(cams.stuck)
+        self.assertEqual(cams.grab("SPIDER_IN")["SPIDER_IN"].shape, (720, 1280, 3))
+
     def test_hang_raises_and_latches(self):
-        cams = make({"INPUT_LEFT": "hang"}, timeout=0.15)
+        cams = make({"INPUT_LEFT": "ok"}, timeout=0.15)
+        cams.caps["INPUT_LEFT"].mode = "hang"
         started = time.monotonic()
         with self.assertRaises(CameraError):
             cams.grab("INPUT_LEFT")
@@ -80,30 +137,14 @@ class CameraIOTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 0.05)  # мгновенно, не 5 с
         self.assertIn("завис", str(ctx.exception))
 
-    def test_black_frame_is_error(self):
-        cams = make({"TOP": "black"})
-        with self.assertRaises(CameraError) as ctx:
-            cams.grab("TOP")
-        self.assertIn("чёрный", str(ctx.exception))
+    def test_no_frame_fails_open(self):
+        with self.assertRaises(CameraError):
+            make({"SPIDER_IN": "no_frame"})
 
-    def test_wrong_resolution_is_error(self):
-        cams = make({"TOP": "small"})
+    def test_wrong_resolution_fails_open(self):
         with self.assertRaises(CameraError) as ctx:
-            cams.grab("TOP")
+            make({"TOP": "small"})
         self.assertIn("640x360", str(ctx.exception))
-
-    def test_no_frame_is_error(self):
-        cams = make({"SPIDER_IN": "no_frame"})
-        with self.assertRaises(CameraError):
-            cams.grab("SPIDER_IN")
-
-    def test_worker_survives_normal_error(self):
-        """Ошибка кадра — не зомби: поток жив, следующая камера читается."""
-        cams = make({"TOP": "black", "SPIDER_IN": "ok"})
-        with self.assertRaises(CameraError):
-            cams.grab("TOP")
-        self.assertFalse(cams.stuck)
-        self.assertEqual(cams.grab("SPIDER_IN")["SPIDER_IN"].shape, (720, 1280, 3))
 
     def test_closed_camera_fails_open(self):
         with self.assertRaises(CameraError) as ctx:

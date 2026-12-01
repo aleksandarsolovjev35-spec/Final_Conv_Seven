@@ -25,6 +25,10 @@ CAPTURE_TIMEOUT = 5.0        # норма ~30-60 мс; секунды — уже
 OPEN_TIMEOUT = 10.0          # DirectShow умеет думать долго при первом открытии
 BLACK_MEAN_MAX = 5.0         # «почти чёрный» кадр: средняя яркость
 BLACK_P99_MAX = 12.0         # и 99-й перцентиль — чтобы не путать с контражуром
+UNIFORM_STD_MAX = 1.0        # разброс: сенсор отдаёт константу, а не картинку
+PROBE_ATTEMPTS = 30          # после открытия камера отдаёт чёрное, пока не устоится
+PROBE_DELAY = 0.03           # ~0.9 с суммарно, как в camera_diagnostic
+DIM_MEAN_WARN = 20.0         # темно, но формально не чёрно — предупредить оператора
 
 
 class CameraError(RuntimeError):
@@ -40,9 +44,14 @@ class Cameras:
         timeout=CAPTURE_TIMEOUT,
         attempts=2,
         retry_delay=2.0,
+        probe_attempts=PROBE_ATTEMPTS,
+        probe_delay=PROBE_DELAY,
         capture_factory=None,
     ):
         self.mapping = dict(mapping)
+        self.probe_attempts = int(probe_attempts)
+        self.probe_delay = float(probe_delay)
+        self.last_stats = {}
         self.timeout = float(timeout)
         self.attempts = int(attempts)
         self.retry_delay = float(retry_delay)
@@ -72,14 +81,15 @@ class Cameras:
             for role, cam_id in self.mapping.items():
                 try:
                     self.caps[role] = self._call(
-                        lambda i=cam_id: self._open(i), OPEN_TIMEOUT, role,
+                        lambda i=cam_id, r=role: self._open(i, r), OPEN_TIMEOUT, role,
                     )
+                    self.probe(role)          # чёрный кадр — такой же отказ
                 except CameraError as exc:
                     failed[role] = str(exc)
             if not failed:
-                print(f"[CAMERA] открыто {len(self.caps)} камер")
+                self._report()
                 return
-            self.reason = "; ".join(f"{role}: {why}" for role, why in failed.items())
+            self.reason = "; ".join(failed.values())
             print(f"[CAMERA] попытка {attempt}/{self.attempts}: {self.reason}")
             if self.stuck or attempt == self.attempts:
                 raise CameraError(self.reason)
@@ -102,10 +112,10 @@ class Cameras:
 
     # ---------- внутренности ----------
 
-    def _open(self, cam_id):
+    def _open(self, cam_id, role):
         cap = self._factory(cam_id)
         if cap is None or not cap.isOpened():
-            raise CameraError(f"камера {cam_id} не открылась")
+            raise CameraError(f"{role}: камера {cam_id} не открылась")
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, EXPECTED_SIZE[0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, EXPECTED_SIZE[1])
@@ -114,7 +124,7 @@ class Cameras:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return cap
 
-    def _read(self, role):
+    def _read(self, role, verify=True):
         cap = self.caps.get(role)
         if cap is None:
             raise CameraError(f"{role}: камера не открыта")
@@ -125,10 +135,42 @@ class Cameras:
             ok, frame = cap.read()
             if not ok or frame is None:
                 raise CameraError(f"{role}: read() не отдал кадр")
-            check_frame(frame, role)
+            stats = frame_stats(frame, role)
+            if verify:
+                check_stats(stats, role)
+            self.last_stats[role] = stats
             return frame
 
         return self._call(read_one, self.timeout, role)
+
+    def probe(self, role, attempts=None):
+        """Дать камере устояться после открытия.
+
+        Первые кадры почти всегда чёрные: автоэкспозиция ещё не вышла на
+        режим. Поэтому судим не по первому кадру, а по первому валидному в
+        серии из ~30 попыток — иначе исправная камера валила бы запуск.
+        """
+        attempts = int(attempts or self.probe_attempts)
+        error = None
+        for _ in range(max(1, attempts)):
+            frame = self._read(role, verify=False)
+            try:
+                check_stats(self.last_stats[role], role)
+            except CameraError as exc:
+                error = exc
+            else:
+                return frame
+            time.sleep(self.probe_delay)
+        raise error or CameraError(f"{role}: камера не отдала валидный кадр")
+
+    def _report(self):
+        """Строка на камеру: оператор видит, что каждая реально видит."""
+        print(f"[CAMERA] открыто {len(self.caps)} камер")
+        for role in self.mapping:
+            stats = self.last_stats.get(role, {})
+            note = "  ВНИМАНИЕ: темно" if stats.get("mean", 99.0) < DIM_MEAN_WARN else ""
+            print(f"[CAMERA]   {role:<12} mean={stats.get('mean', 0):6.1f} "
+                  f"p99={stats.get('p99', 0):6.1f} std={stats.get('std', 0):5.1f}{note}")
 
     def _serve(self):
         """Единственный поток, который вообще трогает устройства."""
@@ -160,16 +202,38 @@ class Cameras:
         return value
 
 
-def check_frame(frame, role):
-    """Кадр должен быть той формы и не быть чёрным прямоугольником."""
+def frame_stats(frame, role):
+    """Форма кадра + яркость. Считаем каждый 12-й пиксель: 1/144 работы."""
     if frame.ndim != 3 or frame.shape[2] < 3:
         raise CameraError(f"{role}: кадр не BGR ({frame.shape})")
     height, width = frame.shape[:2]
     if (width, height) != EXPECTED_SIZE:
-        raise CameraError(f"{role}: {width}x{height} вместо 1280x720")
-    # каждый 12-й пиксель: стоимость проверки не зависит от размера кадра
+        raise CameraError(
+            f"{role}: {width}x{height} вместо {EXPECTED_SIZE[0]}x{EXPECTED_SIZE[1]}"
+        )
     luminance = frame[::12, ::12, :3].astype(np.float32).mean(axis=2)
-    mean = float(luminance.mean())
-    p99 = float(np.percentile(luminance, 99))
-    if mean <= BLACK_MEAN_MAX and p99 <= BLACK_P99_MAX:
-        raise CameraError(f"{role}: чёрный кадр (mean={mean:.1f}, p99={p99:.1f})")
+    return {
+        "mean": float(luminance.mean()),
+        "p99": float(np.percentile(luminance, 99)),
+        "std": float(luminance.std()),
+    }
+
+
+def check_stats(stats, role):
+    """Два разных отказа: «ничего не видно» и «видно ровное поле»."""
+    if stats["mean"] <= BLACK_MEAN_MAX and stats["p99"] <= BLACK_P99_MAX:
+        raise CameraError(
+            f"{role}: чёрный кадр (mean={stats['mean']:.1f}, p99={stats['p99']:.1f}) "
+            "— камера отвалилась или закрыт объектив"
+        )
+    if stats["std"] <= UNIFORM_STD_MAX:
+        raise CameraError(
+            f"{role}: кадр без деталей (std={stats['std']:.2f}, "
+            f"mean={stats['mean']:.1f}) — сенсор отдаёт константу"
+        )
+    return stats
+
+
+def check_frame(frame, role):
+    """Проверка одного кадра: удобно для тестов и ручных проб."""
+    return check_stats(frame_stats(frame, role), role)
