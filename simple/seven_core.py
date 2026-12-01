@@ -18,7 +18,9 @@ from config import CAL, MAPPING
 INPUT = ("INPUT_LEFT", "INPUT_RIGHT")                      # позиция +0
 SPIDER = ("SPIDER_LEFT", "SPIDER_RIGHT", "SPIDER_IN",      # позиция +4
           "SPIDER_OUT", "TOP")
-HOME_TIMEOUT = 30.0                                        # с: три фазы обеих осей
+STEP_TIMEOUT = 15.0     # с: шаг ленты идёт ~1.4 с, запас ×10 на мороз и износ
+AXIS_TIMEOUT = 10.0     # с: ход заслонки ~0.3 с, запас ×30
+HOME_TIMEOUT = 30.0     # с: три фазы обеих осей, обычно 3–6 с
 
 
 class LineError(RuntimeError):
@@ -76,6 +78,19 @@ class Line:
             raise LineError(f"{command}: ответ {reply!r} не совпал с {pattern!r}", "config")
         return reply
 
+    def wait_for(self, check, timeout, what):
+        """Ждём, пока check() не скажет «готово»; иначе LineError(kind="timeout").
+
+        Ожидание не бесконечное: плата может замолчать на середине хода,
+        и линия не имеет права стоять, глядя в пустоту.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if check():
+                return
+            time.sleep(0.05)
+        raise LineError(f"{what}: не дождались за {timeout:g} с", "timeout")
+
     def abort(self):
         """Аварийный стоп: лента и обе оси, без ожидания ответов."""
         for command in ("G1", "G25 P0", "G25 P1"):
@@ -118,14 +133,23 @@ class Line:
         self.expect("G6 S2", r"G6: divisions=2")
         self.expect("G9 S20", r"G9: pause_ms=20")
 
+    def conveyor_status(self):
+        """Разбор I2: {'MOV': 0, 'WAIT': 0, 'STEP': 3, 'lastErr': 0}."""
+        status = self.ask("I2")
+        if "STEP=" not in status:
+            raise LineError(f"I2: ответ {status!r}", "link")
+        return {key: int(value) for key, value in re.findall(r"(\w+)=(-?\d+)", status)}
+
     def step(self):
         """Шаг ленты + подтверждение физического выполнения по STEP в I2."""
-        seq = int(re.search(r"STEP=(\d+)", self.expect("I2", r"STEP=\d+")).group(1)) + 1
+        seq = self.conveyor_status()["STEP"] + 1
         self.expect(f"G3 N{seq}", rf"ACK G3 STEP={seq}")
-        while True:
-            time.sleep(0.05)
-            if self.ask("I1").strip() == "0" and f"STEP={seq}" in self.ask("I2"):
-                return
+
+        def done():
+            status = self.conveyor_status()
+            return status["MOV"] == 0 and status["STEP"] == seq
+
+        self.wait_for(done, STEP_TIMEOUT, f"шаг {seq}")
 
     # ---------- распределитель ----------
 
@@ -156,13 +180,8 @@ class Line:
             self.expect(f"G31 S0 P{axis}", rf"G31: axis {axis} limitMin=0")
             self.expect(f"G32 S{high} P{axis}", rf"G32: axis {axis} limitMax={high}")
         self.cmd("G28")                                  # обе оси, по три фазы
-        deadline = time.monotonic() + HOME_TIMEOUT
-        while time.monotonic() < deadline:
-            if all("MOV=0" in self.ask(f"I10 P{axis}") for axis, _ in limits):
-                break
-            time.sleep(0.1)
-        else:
-            raise LineError(f"хоминг: оси не встали за {HOME_TIMEOUT} с", "homing")
+        self.wait_for(lambda: all(self.axis_status(axis)["MOV"] == 0 for axis, _ in limits),
+                      HOME_TIMEOUT, "хоминг осей")
         for axis, _ in limits:
             self.require_homed(axis)
             self.pos[axis] = 0
@@ -174,8 +193,8 @@ class Line:
         for axis, target in plan:
             self.cmd(f"G27 S{target} P{axis}")      # команды обеим осям подряд
         for axis, target in plan:
-            while "MOV=1" in self.ask(f"I10 P{axis}"):
-                time.sleep(0.05)
+            self.wait_for(lambda a=axis: self.axis_status(a)["MOV"] == 0,
+                          AXIS_TIMEOUT, f"ось {axis} → {target}")
             pos = self.axis_status(axis)["POS"]
             if pos != target:
                 raise LineError(f"ось {axis}: встала в {pos}, а просили {target}", "axis")
