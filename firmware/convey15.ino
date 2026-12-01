@@ -114,7 +114,7 @@ long     nemaBackoff[NUM_NEMA]   = {200,    200};        // шагов отск�
 
 // Программные лимиты осей (активны только после хоминга)
 long     nemaLimitMin[NUM_NEMA]     = {-15,   -15};      // нижняя граница (шаги)
-long     nemaLimitMax[NUM_NEMA]     = {300,   300};      // верхняя граница (шаги)
+long     nemaLimitMax[NUM_NEMA]     = {400,   400};      // шире хода 360: страховка, а не ловушка
 bool     nemaLimitsEnabled[NUM_NEMA] = {false, false};   // лимиты включены?
 bool     nemaHomed[NUM_NEMA]        = {false, false};    // ось прошла хоминг?
 

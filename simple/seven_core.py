@@ -18,6 +18,15 @@ from config import CAL, MAPPING
 INPUT = ("INPUT_LEFT", "INPUT_RIGHT")                      # позиция +0
 SPIDER = ("SPIDER_LEFT", "SPIDER_RIGHT", "SPIDER_IN",      # позиция +4
           "SPIDER_OUT", "TOP")
+HOME_TIMEOUT = 30.0                                        # с: три фазы обеих осей
+
+
+class LineError(RuntimeError):
+    """Ошибка линии; kind — код для HMI: link, config, homing, axis."""
+
+    def __init__(self, message, kind):
+        super().__init__(message)
+        self.kind = kind
 
 
 class Line:
@@ -55,6 +64,17 @@ class Line:
                 break
             time.sleep(0.01)
         return out.strip()
+
+    def expect(self, command, pattern):
+        """Команда + сверка эха: прошивка печатает ответ на каждый G-код.
+
+        Не сошлось — конфиг не применился: лучше не стартовать, чем ехать
+        с чужими границами или скоростью.
+        """
+        reply = self.ask(command)
+        if not re.search(pattern, reply):
+            raise LineError(f"{command}: ответ {reply!r} не совпал с {pattern!r}", "config")
+        return reply
 
     def abort(self):
         """Аварийный стоп: лента и обе оси, без ожидания ответов."""
@@ -105,19 +125,42 @@ class Line:
 
     # ---------- распределитель ----------
 
+    def axis_status(self, axis):
+        """Разбор I10 по одной оси: {'POS': 360, 'MOV': 0, 'HOMED': 1, ...}."""
+        status = self.ask(f"I10 P{axis}")
+        if "POS=" not in status:
+            raise LineError(f"I10 P{axis}: ответ {status!r}", "link")
+        return {key: int(value) for key, value in re.findall(r"(\w+)=(-?\d+)", status)}
+
+    def require_homed(self, axis):
+        """После хоминга ось обязана стоять в нуле, с включёнными лимитами."""
+        got = self.axis_status(axis)
+        expected = {"POS": 0, "MOV": 0, "HOMED": 1, "LIM": 1, "EN": 1}
+        bad = {key: f"{got.get(key)}≠{value}" for key, value in expected.items()
+               if got.get(key) != value}
+        if bad:
+            raise LineError(f"ось {axis} после хоминга: {bad}", "homing")
+
     def home(self):
-        """Физический ноль обеих заслонок по концевикам + программные лимиты."""
+        """Ноль обеих заслонок по концевикам; лимиты из калибровки — с проверкой эха."""
         cal = self.cal
         limits = ((0, cal["dist1_open_position"]),
                   (1, max(cal["dist2_bad_position"], cal["dist2_cleanup_position"])))
-        self.cmd(f"G21 S{cal['axis_speed']}")       # скорость всех осей, шаг/с
-        self.cmd(f"G22 S{cal['axis_accel']}")       # ускорение всех осей, шаг/с²
+        self.expect(f"G21 S{cal['axis_speed']}", rf"G21: axis 1 speed={cal['axis_speed']}")
+        self.expect(f"G22 S{cal['axis_accel']}", rf"G22: axis 1 accel={cal['axis_accel']}")
         for axis, high in limits:
-            self.cmd(f"G31 S0 P{axis}")
-            self.cmd(f"G32 S{high} P{axis}")
-            self.cmd(f"G28 P{axis}")
-            while "MOV=1" in self.ask(f"I10 P{axis}"):
-                time.sleep(0.1)
+            self.expect(f"G31 S0 P{axis}", rf"G31: axis {axis} limitMin=0")
+            self.expect(f"G32 S{high} P{axis}", rf"G32: axis {axis} limitMax={high}")
+        self.cmd("G28")                                  # обе оси, по три фазы
+        deadline = time.monotonic() + HOME_TIMEOUT
+        while time.monotonic() < deadline:
+            if all("MOV=0" in self.ask(f"I10 P{axis}") for axis, _ in limits):
+                break
+            time.sleep(0.1)
+        else:
+            raise LineError(f"хоминг: оси не встали за {HOME_TIMEOUT} с", "homing")
+        for axis, _ in limits:
+            self.require_homed(axis)
             self.pos[axis] = 0
 
     def route(self, category):
@@ -129,4 +172,7 @@ class Line:
         for axis, target in plan:
             while "MOV=1" in self.ask(f"I10 P{axis}"):
                 time.sleep(0.05)
+            pos = self.axis_status(axis)["POS"]
+            if pos != target:
+                raise LineError(f"ось {axis}: встала в {pos}, а просили {target}", "axis")
             self.pos[axis] = target
