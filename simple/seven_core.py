@@ -105,19 +105,23 @@ class Line:
     # ---------- шаговик (лента) ----------
 
     def _tune_conveyor(self):
-        """Один шаг = normal_steps × 2 деления — питч между +0 / +4 / +7."""
+        """Один шаг = normal_steps × 2 деления — питч между +0 / +4 / +7.
+
+        Каждая команда сверяется по эху: потерянный G7 (в прошивке 19048
+        вместо 9524) даёт проезд вдвое дальше и кадры между корпусами —
+        снаружи это выглядит как «лоток пуст», без единой ошибки.
+        """
         cal = self.cal
-        self.cmd(f"G5 S{cal['conveyor_speed']}")    # скорость, шаг/с
-        self.cmd(f"G4 S{cal['conveyor_accel']}")    # ускорение, шаг/с²
-        self.cmd(f"G7 S{cal['normal_steps']}")      # микрошагов на деление
-        self.cmd("G6 S2")                           # делений за один ход
-        self.cmd("G9 S20")                          # пауза между ходами, мс
+        self.expect(f"G5 S{cal['conveyor_speed']}", rf"G5: speed={cal['conveyor_speed']}")
+        self.expect(f"G4 S{cal['conveyor_accel']}", rf"G4: accel={cal['conveyor_accel']}")
+        self.expect(f"G7 S{cal['normal_steps']}", rf"G7: steps/div={cal['normal_steps']}")
+        self.expect("G6 S2", r"G6: divisions=2")
+        self.expect("G9 S20", r"G9: pause_ms=20")
 
     def step(self):
         """Шаг ленты + подтверждение физического выполнения по STEP в I2."""
-        seq = int(re.search(r"STEP\s*=\s*(\d+)", self.ask("I2")).group(1)) + 1
-        if f"ACK G3 STEP={seq}" not in self.ask(f"G3 N{seq}"):
-            raise RuntimeError("контроллер не принял шаг")
+        seq = int(re.search(r"STEP=(\d+)", self.expect("I2", r"STEP=\d+")).group(1)) + 1
+        self.expect(f"G3 N{seq}", rf"ACK G3 STEP={seq}")
         while True:
             time.sleep(0.05)
             if self.ask("I1").strip() == "0" and f"STEP={seq}" in self.ask("I2"):

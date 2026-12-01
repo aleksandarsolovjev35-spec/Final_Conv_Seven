@@ -33,15 +33,16 @@ def step_once(line, category):
 
 
 def run(line=None):
-    line = line or hw.Line()           # порт, лента, заслонки, 7 камер
     try:
+        line = line or hw.Line()       # порт, лента, заслонки, 7 камер
         line.home()                    # ноль заслонок, лимиты из калибровки
         nn.warmup()                    # прогреваем веса до первого корпуса
         category = "GOOD"              # маршрут по умолчанию до первого решения
         while True:
             category = step_once(line, category)
     except Exception as exc:           # noqa: BLE001 — любая ошибка = стоп
-        line.abort()                   # сначала железо, потом сообщение
+        if line is not None:           # порт мог не открыться вовсе
+            line.abort()               # сначала железо, потом сообщение
         print(f"[FAULT] {exc}")
         return "FAULT"
 
