@@ -11,8 +11,9 @@ import re
 import time
 from pathlib import Path
 
-import cv2
 import serial
+
+from camera_io import Cameras
 
 BASE = Path(__file__).resolve().parents[1]
 
@@ -25,12 +26,8 @@ MAPPING = load("camera_mapping.json")      # 7 ролей -> индексы USB-
 CAL = load("calibration.json")
 
 # === 1. КАМЕРЫ =========================================================
-# Одна камера = один cv2.VideoCapture на роль, открывается один раз на старте.
-CAM = {role: cv2.VideoCapture(cam_id) for role, cam_id in MAPPING.items()}
-for cap in CAM.values():
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)    # в буфере драйвера только свежий кадр
+# Семь устройств живут за одним I/O-потоком: зависший read() не вешает линию.
+cameras = Cameras(MAPPING)                 # открывает все 7 камер сразу
 
 INPUT = ("INPUT_LEFT", "INPUT_RIGHT")                       # позиция +0
 SPIDER = ("SPIDER_LEFT", "SPIDER_RIGHT", "SPIDER_IN",       # позиция +4
@@ -38,14 +35,8 @@ SPIDER = ("SPIDER_LEFT", "SPIDER_RIGHT", "SPIDER_IN",       # позиция +4
 
 
 def grab(*roles):
-    """Снимок стадии: сброс буфера + ровно один read() на каждую камеру."""
-    roles = roles or tuple(MAPPING)
-    for role in roles:
-        CAM[role].grab()                   # выбросить кадр, снятый до движения
-    frames = {role: CAM[role].read()[1] for role in roles}
-    if any(frame is None for frame in frames.values()):
-        raise RuntimeError("камера не отдала кадр")
-    return frames
+    """Снимок стадии: по одному свежему кадру с каждой камеры."""
+    return cameras.grab(*(roles or tuple(MAPPING)))
 
 
 # === 2. ПОРТ ===========================================================
@@ -72,6 +63,15 @@ def ask(line, wait=0.4):
             break
         time.sleep(0.01)
     return out.strip()
+
+
+def abort():
+    """Аварийный стоп: лента и обе оси, без ожидания ответов."""
+    for line in ("G1", "G25 P0", "G25 P1"):
+        try:
+            cmd(line)
+        except Exception as exc:            # порт мог умереть вместе с платой
+            print(f"[STOP] {line}: {exc}")
 
 
 # === 3. ШАГОВИК (лента) ================================================
