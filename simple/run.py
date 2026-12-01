@@ -23,8 +23,9 @@ def step_once(category):
     hw.route(category)                 # 1) маршрут готов до движения ленты
     hw.step()                          # 2) лента ровно на один питч
     time.sleep(hw.CAL["settle_time"])              # 3) гасим вибрацию
-    inputs = nn.stage(hw.grab(*hw.INPUT))          # 4) 2 кадра +0 → области
-    spider = nn.stage(hw.grab(*hw.SPIDER))         # 5) 5 кадров +4 → области
+    # 4) проверка камеры (чёрное / отвечает / свежее) + кадры +0 → области
+    inputs = nn.stage(hw.grab(*hw.INPUT))
+    spider = nn.stage(hw.grab(*hw.SPIDER))         # 5) то же для +4
     decided = rules.decide(inputs, spider)         # 6) области → решение
     if decided is None:                            # пустой лоток: корпуса нет
         print("[LINE] лоток пуст, маршрут не меняем")
