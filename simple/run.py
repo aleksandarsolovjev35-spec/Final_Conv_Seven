@@ -40,6 +40,11 @@ def run(line=None):
         category = "GOOD"              # маршрут по умолчанию до первого решения
         while True:
             category = step_once(line, category)
+    except KeyboardInterrupt:          # оператор нажал Ctrl+C — не авария железа
+        if line is not None:
+            line.abort()               # лента и заслонки — в стоп
+        print("[STOP] остановлено оператором")
+        return "STOPPED"
     except Exception as exc:           # noqa: BLE001 — любая ошибка = стоп
         if line is not None:           # порт мог не открыться вовсе
             line.abort()               # сначала железо, потом сообщение
