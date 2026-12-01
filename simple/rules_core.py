@@ -8,11 +8,7 @@
 Пороги берутся из thresholds.json, чтобы не держать числа в коде.
 """
 
-import json
-from pathlib import Path
-
-BASE = Path(__file__).resolve().parents[1]
-TH = json.loads((BASE / "thresholds.json").read_text(encoding="utf-8"))
+from config import TH
 
 # Какие классы обязаны быть на кадре в определённом количестве.
 # (дефект, роль, класс, ключ порога в thresholds.json)

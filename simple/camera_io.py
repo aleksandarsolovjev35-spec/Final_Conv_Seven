@@ -277,8 +277,3 @@ def check_stats(stats, role):
             f"mean={stats['mean']:.1f}) — сенсор отдаёт константу", "uniform",
         )
     return stats
-
-
-def check_frame(frame, role):
-    """Проверка одного кадра: удобно для тестов и ручных проб."""
-    return check_stats(frame_stats(frame, role), role)

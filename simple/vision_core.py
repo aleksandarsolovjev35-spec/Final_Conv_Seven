@@ -10,15 +10,12 @@
 """
 
 import sys
-from pathlib import Path
 
 import cv2
 import numpy as np
 from ultralytics import YOLO
 
-# Скрипт запускают из simple/, поэтому корень проекта кладём в sys.path сами.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
+import config  # noqa: F401  — при импорте кладёт корень проекта в sys.path
 from vision.model_config import MODEL_GROUPS, ROLE_TO_GROUP  # noqa: E402
 
 IMGSZ = 1280                  # inference в разрешении кадра, маски не режем

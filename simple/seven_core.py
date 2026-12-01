@@ -1,141 +1,132 @@
-"""Минимальное ядро семикамерной линии: камеры, шаговик, распределитель.
+"""Лента, распределитель и камеры: примитивы движения и съёмки.
 
-Только примитивы, которые дёргают железо. YOLO, правила, HMI, архив и
-диагностика сюда намеренно не входят — они подключаются сверху.
+При импорте модуль ничего не открывает: порт и камеры появляются только
+в ``Line()``. Поэтому его можно импортировать в тестах и инструментах без
+подключённой линии.
 
 Порядок работы линии: simple/run.py.
 """
 
-import json
 import re
 import time
-from pathlib import Path
 
 import serial
 
 from camera_io import Cameras
+from config import CAL, MAPPING
 
-BASE = Path(__file__).resolve().parents[1]
-
-
-def load(name):
-    return json.loads((BASE / name).read_text(encoding="utf-8"))
-
-
-MAPPING = load("camera_mapping.json")      # 7 ролей -> индексы USB-устройств
-CAL = load("calibration.json")
-
-# === 1. КАМЕРЫ =========================================================
-# Семь устройств живут за одним I/O-потоком: зависший read() не вешает линию.
-cameras = Cameras(MAPPING)                 # открывает все 7 камер сразу
-
-INPUT = ("INPUT_LEFT", "INPUT_RIGHT")                       # позиция +0
-SPIDER = ("SPIDER_LEFT", "SPIDER_RIGHT", "SPIDER_IN",       # позиция +4
+INPUT = ("INPUT_LEFT", "INPUT_RIGHT")                      # позиция +0
+SPIDER = ("SPIDER_LEFT", "SPIDER_RIGHT", "SPIDER_IN",      # позиция +4
           "SPIDER_OUT", "TOP")
 
 
-def grab(*roles):
-    """Снимок стадии: проверка камеры и свежий кадр с каждой роли.
+class Line:
+    """Одна линия: COM-порт, лента, две оси распределителя, семь камер."""
 
-    Проверка внутри: не чёрный и не равномерный кадр, камера отвечает
-    быстрее 0.5 с, два соседних кадра различаются (изображение живое).
-    Любой отказ — CameraError, то есть ошибка инспекции, а не «попробуем ещё».
-    """
-    return cameras.grab(*(roles or tuple(MAPPING)))
+    def __init__(self, port="COM4", mapping=MAPPING, cal=CAL):
+        self.cal = cal
+        self.pos = {0: 0, 1: 0}             # известные позиции заслонок
+        self.targets = {                    # ось 0 — GOOD / на DIST2, ось 1 — канал
+            "GOOD": (0, None),              # DIST2 при GOOD не трогаем
+            "BAD": (cal["dist1_open_position"], cal["dist2_bad_position"]),
+            "CLEANUP": (cal["dist1_open_position"], cal["dist2_cleanup_position"]),
+        }
+        self.ser = serial.Serial(port, 115200, timeout=0.5)
+        time.sleep(2)                       # Arduino перезагружается при открытии
+        self.cameras = Cameras(mapping)     # открывает все 7 камер
+        self._tune_conveyor()
 
+    # ---------- порт ----------
 
-# === 2. ПОРТ ===========================================================
-# Одна строка в Arduino, строки обратно. Команда движения не повторяется.
-ser = serial.Serial("COM4", 115200, timeout=0.5)
-time.sleep(2)                              # Arduino перезагружается при открытии
+    def cmd(self, line):
+        self.ser.write(f"{line}\n".encode())
+        self.ser.flush()
 
+    def ask(self, line, wait=0.4):
+        """Команда и дочитанный ответ: чтение до паузы в потоке (0.03 с)."""
+        self.ser.reset_input_buffer()
+        self.cmd(line)
+        deadline, out, last = time.time() + wait, "", 0.0
+        while time.time() < deadline:
+            chunk = self.ser.read_all().decode(errors="ignore")
+            if chunk:
+                out, last = out + chunk, time.time()
+            elif out and time.time() - last > 0.03:
+                break
+            time.sleep(0.01)
+        return out.strip()
 
-def cmd(line):
-    ser.write(f"{line}\n".encode())
-    ser.flush()
+    def abort(self):
+        """Аварийный стоп: лента и обе оси, без ожидания ответов."""
+        for command in ("G1", "G25 P0", "G25 P1"):
+            try:
+                self.cmd(command)
+            except Exception as exc:        # порт мог умереть вместе с платой
+                print(f"[STOP] {command}: {exc}")
 
-
-def ask(line, wait=0.4):
-    """Отправить и дочитать ответ до паузы в потоке (0.03 с)."""
-    ser.reset_input_buffer()
-    cmd(line)
-    deadline, out, last = time.time() + wait, "", 0.0
-    while time.time() < deadline:
-        chunk = ser.read_all().decode(errors="ignore")
-        if chunk:
-            out, last = out + chunk, time.time()
-        elif out and time.time() - last > 0.03:
-            break
-        time.sleep(0.01)
-    return out.strip()
-
-
-def abort():
-    """Аварийный стоп: лента и обе оси, без ожидания ответов."""
-    for line in ("G1", "G25 P0", "G25 P1"):
+    def close(self):
+        self.cameras.close()
         try:
-            cmd(line)
-        except Exception as exc:            # порт мог умереть вместе с платой
-            print(f"[STOP] {line}: {exc}")
+            self.ser.close()
+        except Exception:                   # noqa: BLE001
+            pass
 
+    # ---------- камеры ----------
 
-# === 3. ШАГОВИК (лента) ================================================
-# Один шаг = normal_steps × 2 деления, питч между позициями +0 / +4 / +7.
-cmd(f"G5 S{CAL['conveyor_speed']}")        # скорость, шаг/с
-cmd(f"G4 S{CAL['conveyor_accel']}")        # ускорение, шаг/с²
-cmd(f"G7 S{CAL['normal_steps']}")          # микрошагов на деление
-cmd("G6 S2")                               # делений за один ход
-cmd("G9 S20")                              # пауза между ходами, мс
+    def grab(self, *roles):
+        """Проверка камеры и свежий кадр с каждой роли.
 
+        Внутри camera_io: не чёрный и не равномерный кадр, ответ быстрее
+        0.5 с, два соседних кадра различаются. Любой отказ — CameraError,
+        то есть ошибка инспекции, а не «попробуем ещё».
+        """
+        return self.cameras.grab(*(roles or tuple(MAPPING)))
 
-def step():
-    """Команда шага + ожидание физического подтверждения STEP в I2."""
-    seq = int(re.search(r"STEP\s*=\s*(\d+)", ask("I2")).group(1)) + 1
-    if f"ACK G3 STEP={seq}" not in ask(f"G3 N{seq}"):
-        raise RuntimeError("контроллер не принял шаг")
-    while True:
-        time.sleep(0.05)
-        if ask("I1").strip() == "0" and f"STEP={seq}" in ask("I2"):
-            return
+    # ---------- шаговик (лента) ----------
 
+    def _tune_conveyor(self):
+        """Один шаг = normal_steps × 2 деления — питч между +0 / +4 / +7."""
+        cal = self.cal
+        self.cmd(f"G5 S{cal['conveyor_speed']}")    # скорость, шаг/с
+        self.cmd(f"G4 S{cal['conveyor_accel']}")    # ускорение, шаг/с²
+        self.cmd(f"G7 S{cal['normal_steps']}")      # микрошагов на деление
+        self.cmd("G6 S2")                           # делений за один ход
+        self.cmd("G9 S20")                          # пауза между ходами, мс
 
-# === 4. РАСПРЕДЕЛИТЕЛЬ =================================================
-# Ось 0 (DIST1): 0 — корпус в GOOD, D1_OPEN — передача на DIST2.
-# Ось 1 (DIST2): выбирает канал BAD или CLEANUP для переданного корпуса.
-D1_OPEN = CAL["dist1_open_position"]
-D2_MAX = max(CAL["dist2_bad_position"], CAL["dist2_cleanup_position"])
-TARGET = {
-    "GOOD":    (0, None),                  # DIST2 не трогаем
-    "BAD":     (D1_OPEN, CAL["dist2_bad_position"]),
-    "CLEANUP": (D1_OPEN, CAL["dist2_cleanup_position"]),
-}
-pos = {0: 0, 1: 0}                         # известные позиции осей
-
-
-def home():
-    """Физический ноль обеих заслонок по концевикам + программные лимиты."""
-    cmd(f"G21 S{CAL['axis_speed']}")       # скорость всех осей, шаг/с
-    cmd(f"G22 S{CAL['axis_accel']}")       # ускорение всех осей, шаг/с²
-    for axis, high in ((0, D1_OPEN), (1, D2_MAX)):
-        cmd(f"G31 S0 P{axis}")
-        cmd(f"G32 S{high} P{axis}")
-        cmd(f"G28 P{axis}")
-        while "MOV=1" in ask(f"I10 P{axis}"):
-            time.sleep(0.1)
-        pos[axis] = 0
-
-
-def route(category):
-    """Маршрут следующего корпуса до движения ленты; оси едут одновременно."""
-    plan = [(axis, target) for axis, target in enumerate(TARGET[category])
-            if target is not None and pos[axis] != target]
-    for axis, target in plan:
-        cmd(f"G27 S{target} P{axis}")      # команды обеим осям уходят подряд
-    for axis, target in plan:
-        while "MOV=1" in ask(f"I10 P{axis}"):
+    def step(self):
+        """Шаг ленты + подтверждение физического выполнения по STEP в I2."""
+        seq = int(re.search(r"STEP\s*=\s*(\d+)", self.ask("I2")).group(1)) + 1
+        if f"ACK G3 STEP={seq}" not in self.ask(f"G3 N{seq}"):
+            raise RuntimeError("контроллер не принял шаг")
+        while True:
             time.sleep(0.05)
-        pos[axis] = target
+            if self.ask("I1").strip() == "0" and f"STEP={seq}" in self.ask("I2"):
+                return
 
+    # ---------- распределитель ----------
 
-# === 5. ОДИН ШАГ ЛИНИИ =================================================
-# Порядок целиком (маршрут → шаг → кадры → области) собран в simple/run.py.
+    def home(self):
+        """Физический ноль обеих заслонок по концевикам + программные лимиты."""
+        cal = self.cal
+        limits = ((0, cal["dist1_open_position"]),
+                  (1, max(cal["dist2_bad_position"], cal["dist2_cleanup_position"])))
+        self.cmd(f"G21 S{cal['axis_speed']}")       # скорость всех осей, шаг/с
+        self.cmd(f"G22 S{cal['axis_accel']}")       # ускорение всех осей, шаг/с²
+        for axis, high in limits:
+            self.cmd(f"G31 S0 P{axis}")
+            self.cmd(f"G32 S{high} P{axis}")
+            self.cmd(f"G28 P{axis}")
+            while "MOV=1" in self.ask(f"I10 P{axis}"):
+                time.sleep(0.1)
+            self.pos[axis] = 0
+
+    def route(self, category):
+        """Маршрут корпуса до движения ленты; обе оси едут одновременно."""
+        plan = [(axis, target) for axis, target in enumerate(self.targets[category])
+                if target is not None and self.pos[axis] != target]
+        for axis, target in plan:
+            self.cmd(f"G27 S{target} P{axis}")      # команды обеим осям подряд
+        for axis, target in plan:
+            while "MOV=1" in self.ask(f"I10 P{axis}"):
+                time.sleep(0.05)
+            self.pos[axis] = target
