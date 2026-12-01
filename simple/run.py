@@ -3,20 +3,15 @@
     python simple/run.py
 
 Железо берётся из seven_core (порт, лента, заслонки, камеры),
-нейросети — из vision_core (кадр → области).
+нейросети — из vision_core (кадр → области),
+решение — из rules_core (области → GOOD/BAD/CLEANUP).
 """
 
 import time
 
+import rules_core as rules
 import seven_core as hw
 import vision_core as nn
-
-
-def decide(input_regions, spider_regions):
-    """Заглушка решения по областям: тут будут правила domain/defect_rules."""
-    print(f"[REGIONS] +0: {sum(map(len, input_regions.values()))} "
-          f"обл., +4: {sum(map(len, spider_regions.values()))} обл.")
-    return "GOOD"
 
 
 def run():
@@ -29,7 +24,11 @@ def run():
         time.sleep(hw.CAL["settle_time"])          # 3) гасим вибрацию
         inputs = nn.stage(hw.grab(*hw.INPUT))      # 4) 2 кадра +0 → области
         spider = nn.stage(hw.grab(*hw.SPIDER))     # 5) 5 кадров +4 → области
-        category = decide(inputs, spider)          # 6) области → решение на шаг
+        decided = rules.decide(inputs, spider)     # 6) области → решение
+        if decided is None:                        # пустой лоток: корпуса нет
+            print("[LINE] лоток пуст, маршрут не меняем")
+            continue
+        category = decided                         # 7) на следующем шаге заслонки
 
 
 if __name__ == "__main__":
