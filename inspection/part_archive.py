@@ -65,6 +65,7 @@ class PartArchive:
         create_manifest: bool = False,
         date_folder: str | None = None,
         retained_parts: int | None = None,
+        returned: bool = False,
     ):
         self.root_folder = self._normalise_root(root_folder)
         self.date_folder = date_folder or datetime.now().strftime("%Y-%m-%d")
@@ -89,6 +90,9 @@ class PartArchive:
         )
         self.operators = [self.operator] if self.operator else []
         self.created_by = self.operator
+        # Галочка «партию возвращали»: признак хранится в метаданных партии
+        # (batch.json) и передаётся аналитику вместе с манифестом.
+        self.returned = bool(returned)
 
         # Буфер хранит уже JPEG-encoded bytes по ролям.
         self._buffers: dict[int, dict] = {}
@@ -309,6 +313,7 @@ class PartArchive:
             "operator": operator,
             "created_by": creator,
             "operators": operators,
+            "returned": bool(manifest.get("returned")),
             "operator_stats": cls.operator_breakdown(
                 parts, known, creator,
             ),
@@ -344,6 +349,7 @@ class PartArchive:
             date_folder=folder.parent.name,
         )
         obj.batch_started_at = manifest.get("started_at") or obj.batch_started_at
+        obj.returned = bool(manifest.get("returned"))
         raw_creator = manifest.get("created_by") or manifest.get("operator")
         obj.created_by = raw_creator if isinstance(raw_creator, str) else ""
         raw_operators = manifest.get("operators")
@@ -521,6 +527,18 @@ class PartArchive:
         if cleaned and cleaned not in self.operators:
             self.operators.append(cleaned)
         return cleaned
+
+    def set_returned(self, returned: bool) -> bool:
+        """Пометить партию возвращённой (галочка «партию возвращали»).
+
+        Признак остаётся в ``batch.json`` открытой партии и уезжает
+        аналитику вместе с манифестом при закрытии.
+        """
+        if str(self.status or "OPEN").upper() != "OPEN":
+            raise RuntimeError("Пометить можно только открытую партию")
+        self.returned = bool(returned)
+        self._save_batch_manifest(status="OPEN")
+        return self.returned
 
     def reconfigure(self, *, root_folder) -> dict:
         """Изменить папку до начала партии и применить её сразу."""
@@ -820,6 +838,7 @@ class PartArchive:
             "operator": self.operator,
             "created_by": self.created_by,
             "operators": list(self.operators),
+            "returned": bool(self.returned),
             "root_path": self.root_folder,
             "counts": dict(self._batch_stats),
             "parts": [

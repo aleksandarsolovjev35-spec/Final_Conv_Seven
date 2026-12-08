@@ -20,7 +20,7 @@
     <link rel="stylesheet" href="/static/css/archive.css?v=10">
     <link rel="stylesheet" href="/static/css/yolo-feedback.css?v=11">
     <link rel="stylesheet" href="/static/css/operator.css?v=13">
-    <link rel="stylesheet" href="/static/css/batches.css?v=46">
+    <link rel="stylesheet" href="/static/css/batches.css?v=47">
 </head>
 <body>
 
@@ -222,6 +222,7 @@
                     <div id="batches-view" class="batches-view">
                         <div id="batch-create" class="batch-create">
                             <div><input id="batch-id-input" maxlength="50" aria-label="ID партии, необязательно" placeholder="ID или оставить пустым"><button id="batch-open" class="btn btn-sm btn-ok" aria-label="Открыть партию"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+                            <div><label class="batch-returned-toggle" for="batch-returned-input"><input id="batch-returned-input" type="checkbox"><span>ПАРТИЯ ВОЗВРАЩЕНА</span></label></div>
                         </div>
                         <div id="batch-list" class="batch-list"></div>
                     </div>
@@ -530,7 +531,7 @@
     <script src="/static/js/history.js?v=41"></script>
     <script src="/static/js/archive.js?v=7"></script>
     <script src="/static/js/operator.js?v=8"></script>
-    <script src="/static/js/batches.js?v=33"></script>
+    <script src="/static/js/batches.js?v=34"></script>
     <script src="/static/js/yolo-feedback.js?v=10"></script>
     <script src="/static/js/bootstrap.js?v=45"></script>
 </body>

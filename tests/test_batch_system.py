@@ -3,6 +3,7 @@ import os
 import tempfile
 import threading
 import unittest
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
@@ -114,6 +115,56 @@ class PartArchiveBatchManagementTest(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(
                 remote, "StillOpen", "batch.json",
             )))
+
+    def test_returned_flag_is_stored_in_manifest_and_survives_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = PartArchive(
+                tmp, "ReturnedLot", "Оператор", create_manifest=True,
+                returned=True,
+            )
+            manifest_path = Path(archive.batch_folder) / "batch.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertIs(manifest["returned"], True)
+
+            listed = PartArchive.list_batches(tmp)
+            self.assertIs(listed[0]["returned"], True)
+
+            resumed = PartArchive.resume(tmp, "ReturnedLot")
+            self.assertIs(resumed.returned, True)
+            resumed.finalize(1, "GOOD", "accepted", [], 1)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertIs(manifest["returned"], True)
+
+            # Закрытая партия увозит признак аналитику в batch.json.
+            zip_path = resumed.close_batch()
+            self.assertTrue(zip_path)
+            with zipfile.ZipFile(zip_path) as zipped:
+                closed_manifest = json.loads(zipped.read("batch.json"))
+            self.assertIs(closed_manifest["returned"], True)
+
+    def test_returned_flag_defaults_to_false_for_plain_and_legacy_batches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = PartArchive(tmp, "PlainLot", "Оператор", create_manifest=True)
+            self.assertFalse(archive.returned)
+            manifest_path = Path(archive.batch_folder) / "batch.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertIs(manifest["returned"], False)
+
+            # Старый манифест без поля: признак считается незаданным.
+            manifest.pop("returned")
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            listed = PartArchive.list_batches(tmp)
+            self.assertIs(listed[0]["returned"], False)
+            resumed = PartArchive.resume(tmp, "PlainLot")
+            self.assertFalse(resumed.returned)
+
+    def test_set_returned_rejects_closed_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = PartArchive(tmp, "SealedLot", "Оператор", create_manifest=True)
+            archive.finalize(1, "GOOD", "accepted", [], 1)
+            self.assertTrue(archive.close_batch())
+            with self.assertRaisesRegex(RuntimeError, "только открытую"):
+                archive.set_returned(True)
 
 
 class BatchManagementApiTest(unittest.TestCase):
@@ -452,6 +503,73 @@ class BatchManagementApiTest(unittest.TestCase):
         response = self.client.post("/api/batches/open", json={})
         self.assertEqual(response.status_code, 409)
 
+    def test_open_batch_with_returned_checkbox_persists_flag(self):
+        response = self.client.post(
+            "/api/batches/open",
+            json={"batch_id": "ReturnedLot", "returned": True},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIs(response.json()["batch"]["returned"], True)
+        archive = self.server.archive
+        with open(
+            os.path.join(archive.batch_folder, "batch.json"), encoding="utf-8",
+        ) as stream:
+            manifest = json.load(stream)
+        self.assertIs(manifest["returned"], True)
+        listed = self.client.get("/api/batches").json()["batches"]
+        entry = [
+            item for item in listed if item["batch_id"] == "ReturnedLot"
+        ][0]
+        self.assertIs(entry["returned"], True)
+
+    def test_new_batch_defaults_to_not_returned(self):
+        self.client.post("/api/batches/open", json={"batch_id": "FreshLot"})
+        with open(
+            os.path.join(self.server.archive.batch_folder, "batch.json"),
+            encoding="utf-8",
+        ) as stream:
+            manifest = json.load(stream)
+        self.assertIs(manifest["returned"], False)
+
+    def test_set_batch_returned_toggles_flag_for_active_and_listed_batches(self):
+        self.client.post("/api/batches/open", json={"batch_id": "ActiveLot"})
+        toggled = self.client.post("/api/batches/returned", json={"returned": True})
+        self.assertEqual(toggled.status_code, 200)
+        self.assertIs(toggled.json()["batch"]["returned"], True)
+        with open(
+            os.path.join(self.server.archive.batch_folder, "batch.json"),
+            encoding="utf-8",
+        ) as stream:
+            self.assertIs(json.load(stream)["returned"], True)
+
+        self.client.post("/api/batches/detach")
+        PartArchive(
+            self.tmp.name, "ListedLot", "Оператор Тестовый",
+            create_manifest=True,
+        )
+        toggled = self.client.post(
+            "/api/batches/returned",
+            json={"batch_id": "ListedLot", "returned": True},
+        )
+        self.assertEqual(toggled.status_code, 200)
+        listed = self.client.get("/api/batches").json()["batches"]
+        flags = {item["batch_id"]: item["returned"] for item in listed}
+        self.assertIs(flags["ActiveLot"], True)
+        self.assertIs(flags["ListedLot"], True)
+
+        # Неизвестная партия и работающая линия — отказ управления.
+        missing = self.client.post(
+            "/api/batches/returned",
+            json={"batch_id": "NoSuchLot", "returned": True},
+        )
+        self.assertEqual(missing.status_code, 409)
+        self.server.line_status = {"state": "RUNNING"}
+        denied = self.client.post(
+            "/api/batches/returned",
+            json={"batch_id": "ListedLot", "returned": False},
+        )
+        self.assertEqual(denied.status_code, 409)
+
 
 class BatchPanelStaticContractTest(unittest.TestCase):
     """Карточка партии разделена на блоки с заголовками: статистика и
@@ -488,6 +606,35 @@ class BatchPanelStaticContractTest(unittest.TestCase):
         self.assertNotIn("ОБЩАЯ", batches_js)
         self.assertNotIn("создал:", batches_js)
         self.assertNotIn("batchOwnerName", batches_js)
+
+    def test_returned_checkbox_and_metadata_example(self):
+        """Галочка «партию возвращали» есть в форме создания и в карточках,
+        а пример метаданных описывает поле ``returned`` для аналитика."""
+        index_html = (
+            ROOT / "vision" / "ui" / "templates" / "index.html"
+        ).read_text(encoding="utf-8")
+        self.assertIn('id="batch-returned-input"', index_html)
+        self.assertIn("ПАРТИЯ ВОЗВРАЩЕНА", index_html)
+
+        batches_js = (
+            ROOT / "vision" / "ui" / "static" / "js" / "batches.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("batch-card-returned", batches_js)
+        self.assertIn("batch-returned-input", batches_js)
+        self.assertIn("/api/batches/returned", batches_js)
+        self.assertIn("ВОЗВРАЩЕНА", batches_js)
+
+        example = json.loads(
+            (ROOT / "docs" / "batch_metadata_example.json").read_text(
+                encoding="utf-8",
+            )
+        )
+        self.assertIs(example["returned"], True)
+        self.assertEqual(example["schema_version"], 3)
+        for key in ("batch_id", "status", "operator", "counts", "parts"):
+            self.assertIn(key, example)
+        self.assertTrue(example["parts"])
+        self.assertIn("category", example["parts"][0])
 
     def test_static_assets_are_served(self):
         server = UIServer()
