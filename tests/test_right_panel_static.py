@@ -464,7 +464,7 @@ def test_thresholds_rows_are_legible_and_well_spaced():
     assert "input.focus()" in THRESHOLDS_JS
     assert "input.select()" in THRESHOLDS_JS
     assert "inputmode" in THRESHOLDS_JS
-    assert "batches.js?v=33" in INDEX_HTML
+    assert "batches.js?v=34" in INDEX_HTML
 
 def test_active_batch_return_icon_is_u_turn():
     """Кнопка возврата к партиям использует U-разворот."""
@@ -479,9 +479,9 @@ def test_active_batch_return_icon_is_u_turn():
 def test_active_batch_return_morphs_into_name_field():
     """В запущенной партии поле названия занимает место кнопки возврата."""
     assert 'data-return-state="available"' in INDEX_HTML
-    assert 'batches.css?v=46' in INDEX_HTML
+    assert 'batches.css?v=47' in INDEX_HTML
     assert 'status.js?v=79' in INDEX_HTML
-    assert 'batches.js?v=33' in INDEX_HTML
+    assert 'batches.js?v=34' in INDEX_HTML
 
     # U-разворот остаётся в разметке: это исходное, доступное состояние.
     button = INDEX_HTML.split('id="active-batch-detach"', 1)[1].split("</button>", 1)[0]
@@ -563,13 +563,13 @@ def test_boot_prefetch_and_return_button_pending():
 
     # Все изменённые ассеты получили новые версии.
     for ref in (
-        "base.css?v=43", "batches.css?v=46", "controls.css?v=82",
+        "base.css?v=43", "batches.css?v=47", "controls.css?v=82",
         "camera.css?v=58", "cameras.js?v=51", "diagnostics.js?v=61", "motion.css?v=42",
         "yolo-feedback.css?v=11", "jog.js?v=46",
         "operator.css?v=13", "operator.js?v=8", "core.js?v=74", "boot.js?v=35", "status.js?v=79",
         "controls.js?v=64", "bootstrap.js?v=45",
         "thresholds.js?v=30", "archive.css?v=10", "archive.js?v=7",
-        "batches.js?v=33", "yolo-feedback.js?v=10",
+        "batches.js?v=34", "yolo-feedback.js?v=10",
     ):
         assert ref in INDEX_HTML, ref
 
@@ -1119,7 +1119,7 @@ def test_archive_button_is_hidden_when_a_batch_is_selected():
     assert "state.batchSelected = nextSelected;" in batch_slot
     assert "updateArchiveButton();" in batch_slot
     assert 'archive.js?v=7' in INDEX_HTML
-    assert 'batches.js?v=33' in INDEX_HTML
+    assert 'batches.js?v=34' in INDEX_HTML
 
 
 def test_camera_grid_fills_the_camera_window_including_letterbox():

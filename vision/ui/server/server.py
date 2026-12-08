@@ -651,13 +651,14 @@ class UIServer:
                 "operator": getattr(archive, "operator", ""),
                 "owner": owner,
                 "operators": list(getattr(archive, "operators", []) or []),
+                "returned": bool(getattr(archive, "returned", False)),
                 "operator_stats": archive.operator_stats(),
             })
         if include_list:
             payload["batches"] = self.list_batches()
         return payload
 
-    def open_batch(self, batch_id=None):
+    def open_batch(self, batch_id=None, returned=False):
         from inspection.part_archive import PartArchive
 
         if not self.operator_name:
@@ -683,6 +684,7 @@ class UIServer:
         archive = PartArchive(
             root_folder=root, batch_id=batch_id, operator=self.operator_name,
             create_manifest=True, date_folder=batch_date,
+            returned=bool(returned),
         )
         self.batch_selected = True
         archive.keep_open_on_shutdown = True
@@ -719,6 +721,39 @@ class UIServer:
         archive.keep_open_on_shutdown = True
         self.batch_selected = True
         self._notify_archive_changed(archive)
+        return self.batch_status_payload()
+
+    def set_batch_returned(self, batch_id=None, returned=False):
+        """Галочка «партию возвращали» для открытой партии.
+
+        Признак хранится в метаданных ``batch.json`` и передаётся
+        аналитику вместе с манифестом партии. Пометить можно как
+        активную партию, так и любую открытую из списка.
+        """
+        from inspection.part_archive import PartArchive
+
+        if not self.operator_name:
+            raise RuntimeError("Сначала выполните вход оператора")
+        if not self._batch_line_idle():
+            raise RuntimeError("Управление партией доступно только при остановленной линии")
+        root = self.batch_root_folder or getattr(self.archive, "root_folder", None)
+        if not root:
+            raise RuntimeError("Папка архива не настроена")
+        flag = bool(returned)
+        active = self.archive if self.batch_selected else None
+        if active is not None and (not batch_id or active.batch_id == batch_id):
+            active.set_returned(flag)
+            return self.batch_status_payload()
+        if not batch_id:
+            raise RuntimeError("Активная партия не найдена")
+        open_batches = {
+            item["batch_id"] for item in PartArchive.list_batches(root)
+            if item.get("status") == "OPEN" and not item.get("zipped")
+        }
+        if batch_id not in open_batches:
+            raise RuntimeError("Партия не найдена или уже закрыта")
+        archive = PartArchive.resume(root, batch_id)
+        archive.set_returned(flag)
         return self.batch_status_payload()
 
     def detach_batch(self):

@@ -98,6 +98,52 @@
     border: 1px solid #394653;
     border-radius: 5px;
 }
+.batch-returned-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--text-muted, #69747c);
+    font-size: var(--fs-sm, 11px);
+    letter-spacing: 0.6px;
+    user-select: none;
+}
+.batch-create .batch-returned-toggle input {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+    padding: 0;
+    background: none;
+    border: 0;
+}
+.batch-returned-toggle input,
+.batch-card-returned input {
+    accent-color: var(--accent, #4da3ff);
+    margin: 0;
+    cursor: pointer;
+}
+.batch-returned-toggle input:checked + span {
+    color: var(--accent, #4da3ff);
+}
+.batch-card-returned {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    cursor: pointer;
+    color: var(--text-muted, #69747c);
+    font-size: var(--fs-xs, 9px);
+    letter-spacing: 0.6px;
+    user-select: none;
+}
+.batch-card-returned input {
+    width: 12px;
+    height: 12px;
+}
+.batch-card-returned input:checked + span {
+    color: var(--accent, #4da3ff);
+}
 .batch-list {
     min-height: 0;
     flex: 1;

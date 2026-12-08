@@ -217,12 +217,25 @@ def setup_api_routes(app, server):
     @app.post("/api/batches/open")
     async def api_open_batch(payload: dict | None = None):
         data = payload if isinstance(payload, dict) else {}
-        return await batch_action(server.open_batch, data.get("batch_id") or data.get("name"))
+        return await batch_action(
+            server.open_batch,
+            data.get("batch_id") or data.get("name"),
+            bool(data.get("returned")),
+        )
 
     @app.post("/api/batches/resume")
     async def api_resume_batch(payload: dict | None = None):
         data = payload if isinstance(payload, dict) else {}
         return await batch_action(server.resume_batch, data.get("batch_id"))
+
+    @app.post("/api/batches/returned")
+    async def api_set_batch_returned(payload: dict | None = None):
+        data = payload if isinstance(payload, dict) else {}
+        return await batch_action(
+            server.set_batch_returned,
+            data.get("batch_id") or None,
+            bool(data.get("returned")),
+        )
 
     @app.post("/api/batches/close")
     async def api_close_batch(payload: dict | None = None):

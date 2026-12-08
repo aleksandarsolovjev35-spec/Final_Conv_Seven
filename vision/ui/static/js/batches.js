@@ -276,14 +276,35 @@ function renderBatchList(items = [], activeId = null) {
             }
         });
 
-        // Шапка: название партии и крестик закрытия для открытой партии.
+        // Шапка: название партии, галочка «партию возвращали» и крестик
+        // закрытия для открытой партии.
         const head = document.createElement('div');
         head.className = 'batch-card-head';
         const title = document.createElement('span');
         title.className = 'batch-card-id';
         title.textContent = item.batch_id;
         const isOpen = item.status === 'OPEN' && !item.zipped;
-        head.append(title);
+        // Галочка говорит, что партию возвращали: признак хранится в
+        // метаданных batch.json и передаётся аналитику.
+        const returned = document.createElement('label');
+        returned.className = 'batch-card-returned';
+        const returnedInput = document.createElement('input');
+        returnedInput.type = 'checkbox';
+        returnedInput.checked = item.returned === true;
+        returnedInput.disabled = batchActionPending || !isOpen;
+        returnedInput.setAttribute('aria-label', 'Партию возвращали');
+        returned.addEventListener('click', (e) => e.stopPropagation());
+        returnedInput.addEventListener('change', () => {
+            if (batchActionPending) return;
+            batchRequest('/api/batches/returned', {
+                batch_id: item.batch_id,
+                returned: returnedInput.checked,
+            });
+        });
+        const returnedText = document.createElement('span');
+        returnedText.textContent = 'ВОЗВРАЩЕНА';
+        returned.append(returnedInput, returnedText);
+        head.append(title, returned);
         if (isOpen) {
             card.classList.add('is-open-card');
             if (item.batch_id === activeId) {
@@ -452,11 +473,16 @@ async function batchRequest(path, payload) {
     document.querySelectorAll('#batch-list .batch-card-close').forEach(btn => {
         btn.disabled = true;
     });
+    document.querySelectorAll('#batch-list .batch-card-returned input').forEach(input => {
+        input.disabled = true;
+    });
     try {
         const result = await apiPostJson(path, payload, true);
         if (path === '/api/batches/open' && result && result.ok === true) {
             const idInput = document.getElementById('batch-id-input');
             if (idInput) idInput.value = '';
+            const returnedInput = document.getElementById('batch-returned-input');
+            if (returnedInput) returnedInput.checked = false;
         }
         const tasks = [apiGet('/api/batches')];
         if (typeof fetchStatus === 'function') {
@@ -472,6 +498,9 @@ async function batchRequest(path, payload) {
         syncBatchManagementButtons();
         document.querySelectorAll('#batch-list .batch-card-close').forEach(btn => {
             btn.disabled = false;
+        });
+        document.querySelectorAll('#batch-list .batch-card-returned input').forEach(input => {
+            input.disabled = false;
         });
     }
 }
@@ -497,7 +526,11 @@ function setupBatchManagement() {
     };
     bind('batch-open', () => {
         const input = document.getElementById('batch-id-input');
-        batchRequest('/api/batches/open', {batch_id: input ? input.value.trim() : ''});
+        const returnedInput = document.getElementById('batch-returned-input');
+        batchRequest('/api/batches/open', {
+            batch_id: input ? input.value.trim() : '',
+            returned: Boolean(returnedInput && returnedInput.checked),
+        });
     });
     bind('active-batch-detach', () => {
         if (!batchReturnAvailable()) return;
