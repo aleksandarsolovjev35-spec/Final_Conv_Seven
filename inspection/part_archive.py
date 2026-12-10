@@ -685,7 +685,6 @@ class PartArchive:
         if extra:
             meta.update(extra)
 
-        self._buffers.pop(part_id, None)
         relative_folder = os.path.relpath(
             folder_path, self.batch_folder,
         ).replace("\\", "/")
@@ -700,6 +699,18 @@ class PartArchive:
             "time": now.strftime("%H:%M:%S"),
             "meta": meta,
         }
+        category_key = {
+            "GOOD": "good", "BAD": "bad", "CLEANUP": "cleanup",
+        }[stored_category]
+
+        # Снимок состояния до мутации: если манифест записать не удалось,
+        # партия и накопительная статистика откатываются к нему. Иначе
+        # счётчики в памяти и stats.json опережали бы batch.json -- деталь
+        # «терялась» молча, а партия расходилась со статистикой.
+        before = self._state_snapshot()
+        previous_stats = dict(self.stats)
+
+        self._buffers.pop(part_id, None)
         self._archived.append(item)
         self._batch_parts.append(dict(item))
         self._parts_by_id.setdefault(part_id, item)
@@ -707,21 +718,69 @@ class PartArchive:
         self.next_part_id = max(self.next_part_id, int(part_id) + 1)
 
         self.stats["total"] = int(self.stats.get("total") or 0) + 1
-        category_key = {
-            "GOOD": "good", "BAD": "bad", "CLEANUP": "cleanup",
-        }[stored_category]
         self.stats[category_key] = int(self.stats.get(category_key) or 0) + 1
         self._batch_stats["total"] += 1
         self._batch_stats[category_key] += 1
-        self._save_stats()
-        self._prune_retained_parts()
-        self._save_batch_manifest()
+
+        try:
+            self._save_stats()
+            self._prune_retained_parts()
+            self._save_batch_manifest()
+        except Exception:
+            self._rollback_finalize(
+                part_id, folder_path, before, previous_stats, buf,
+            )
+            raise
 
         print(
             f"[ARCHIVE] Деталь #{part_id} -> {folder_path} "
             f"({len(roles_saved)} ролей)"
         )
         return folder_path
+
+    def _state_snapshot(self) -> dict:
+        """Копия изменяемого состояния партии для отката неудачной записи."""
+        return {
+            "archived": list(self._archived),
+            "batch_parts": list(self._batch_parts),
+            "parts_by_id": dict(self._parts_by_id),
+            "revision": self._batch_parts_revision,
+            "next_part_id": self.next_part_id,
+            "batch_stats": dict(self._batch_stats),
+        }
+
+    def _rollback_finalize(
+        self,
+        part_id: int,
+        folder_path: str,
+        before: dict,
+        previous_stats: dict,
+        buffer: dict,
+    ) -> None:
+        """Вернуть партию в состояние до неудачной записи детали.
+
+        Метаданные, счётчики и кадры не должны расходиться: откатываем
+        состояние в памяти, накопительную статистику, удаляем папку
+        кадров и возвращаем буфер, чтобы деталь можно было записать снова.
+        """
+        self._archived = before["archived"]
+        self._batch_parts = before["batch_parts"]
+        self._parts_by_id = before["parts_by_id"]
+        self._batch_parts_revision = before["revision"]
+        self.next_part_id = before["next_part_id"]
+        self._batch_stats = before["batch_stats"]
+        self.stats = previous_stats
+        if buffer:
+            self._buffers[part_id] = buffer
+        with contextlib.suppress(OSError):
+            shutil.rmtree(folder_path, ignore_errors=True)
+        with contextlib.suppress(Exception):
+            self._operator_stats_cache_key = None
+            self._save_stats()
+        print(
+            f"[ARCHIVE] Деталь #{part_id} не записана: "
+            "партия и статистика откачены"
+        )
 
     def _prune_retained_parts(self) -> list[int]:
         """Удалить изображения корпусов, вышедших из последних ``retained_parts``.

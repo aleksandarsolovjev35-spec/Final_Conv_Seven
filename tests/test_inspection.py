@@ -649,6 +649,100 @@ def zipfile_members(zip_path):
         return archive.namelist()
 
 
+class PartArchiveAtomicWriteTest(unittest.TestCase):
+    """Сбой записи манифеста не должен терять деталь молча."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.archive = PartArchive(
+            root_folder=self._tmp.name,
+            batch_id="Atomic",
+            operator="Иванов Иван Иванович",
+            create_manifest=True,
+            date_folder="2026-12-10",
+        )
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _fail_manifest_writes(self):
+        original = PartArchive._write_json
+
+        def failing(path, payload):
+            if str(path).endswith("batch.json"):
+                raise OSError("No space left on device")
+            return original(path, payload)
+
+        return mock.patch.object(
+            PartArchive, "_write_json", staticmethod(failing),
+        )
+
+    def test_failed_manifest_write_rolls_back_part_and_stats(self):
+        self.archive.finalize(1, "GOOD", "accepted", [], 1)
+        self.archive.store_frames(
+            2, raw_frames={"TOP": np.zeros((8, 8, 3), np.uint8)}, annotated_frames={},
+        )
+
+        with self._fail_manifest_writes():
+            with self.assertRaises(OSError):
+                self.archive.finalize(2, "BAD", "rejected", [], 1)
+
+        manifest = self._read_manifest()
+        self.assertEqual(manifest["counts"]["total"], 1)
+        self.assertEqual([part["part_id"] for part in manifest["parts"]], [1])
+        self.assertEqual(self.archive.get_settings(validate=False)["batch_stats"]["total"], 1)
+        self.assertEqual(self._read_stats()["total"], 1)
+        # Кадры неудавшейся детали удалены, буфер сохранён для повтора.
+        self.assertFalse(os.path.isdir(
+            os.path.join(self.archive.batch_folder, "BAD", "part_0002")
+        ))
+        self.assertIn(2, self.archive._buffers)
+
+    def test_retry_after_failed_write_keeps_counters_in_sync(self):
+        self.archive.finalize(1, "GOOD", "accepted", [], 1)
+        with self._fail_manifest_writes():
+            with self.assertRaises(OSError):
+                self.archive.finalize(2, "BAD", "rejected", [], 1)
+
+        self.archive.finalize(2, "BAD", "rejected", [], 1)
+
+        manifest = self._read_manifest()
+        self.assertEqual(manifest["counts"], {
+            "total": 2, "good": 1, "bad": 1, "cleanup": 0,
+        })
+        self.assertEqual(
+            sorted(part["part_id"] for part in manifest["parts"]), [1, 2],
+        )
+        self.assertEqual(self._read_stats(), manifest["counts"])
+        self.assertEqual(
+            self.archive.get_settings(validate=False)["batch_stats"],
+            manifest["counts"],
+        )
+
+    def test_stats_failure_also_rolls_back(self):
+        def failing_stats(path, payload):
+            raise OSError("disk full")
+
+        with mock.patch.object(
+            PartArchive, "_write_json", staticmethod(failing_stats),
+        ):
+            with self.assertRaises(OSError):
+                self.archive.finalize(1, "GOOD", "accepted", [], 1)
+
+        self.assertEqual(self.archive.get_settings(validate=False)["batch_stats"]["total"], 0)
+        self.assertEqual(self._read_manifest()["counts"]["total"], 0)
+
+    def _read_manifest(self):
+        path = os.path.join(self.archive.batch_folder, "batch.json")
+        with open(path, encoding="utf-8") as stream:
+            return json.load(stream)
+
+    def _read_stats(self):
+        path = os.path.join(self.archive.root_folder, "stats.json")
+        with open(path, encoding="utf-8") as stream:
+            return json.load(stream)
+
+
 class PartArchiveConcurrencyTest(unittest.TestCase):
     """Архив пишут два потока: цикл (finalize) и UI (set_returned и др.)."""
 
