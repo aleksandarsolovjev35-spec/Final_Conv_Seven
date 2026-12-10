@@ -71,7 +71,11 @@ class JsonSenderTest(unittest.TestCase):
     def make_batch(self, name, *, root=None, payload=None):
         batch_dir = (root or self.archive_root) / "2026-09-29" / name
         batch_dir.mkdir(parents=True)
-        data = payload or {"batch_id": name, "status": "CLOSED"}
+        data = payload or {
+            "batch_id": name,
+            "status": "CLOSED",
+            "counts": {"total": 1},
+        }
         (batch_dir / TARGET_JSON_NAME).write_text(
             json.dumps(data, ensure_ascii=False), encoding="utf-8"
         )
@@ -82,7 +86,8 @@ class JsonSenderTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(
-                payload or {"batch_id": name, "status": "CLOSED"}
+                payload
+                or {"batch_id": name, "status": "CLOSED", "counts": {"total": 1}}
             ),
             encoding="utf-8",
         )
@@ -599,12 +604,71 @@ class PartArchiveCloseManifestTest(unittest.TestCase):
         self.assertEqual(
             read_manifest(archive.batch_folder)["batch_id"], archive.batch_id,
         )
-        self.assertTrue(is_publishable({"status": "CLOSED"}))
+        self.assertTrue(
+            is_publishable({"status": "CLOSED", "counts": {"total": 2}})
+        )
         self.assertFalse(is_publishable({"status": "OPEN"}))
         self.assertFalse(is_publishable(None))
         self.assertIsNone(
             read_manifest(Path(self.tmp.name) / "missing")
         )
+
+    def test_empty_batch_is_never_compressed_or_published(self):
+        """Пустая партия не сжимается, не уходит в очередь и к аналитику."""
+        archive = self.make_archive()
+        # Манифест пустой партии существует, но деталей нет.
+        archive.close_manifest()
+        self.assertTrue(archive.is_empty())
+        self.assertIsNone(archive.compress())
+        self.assertFalse(
+            os.path.exists(os.path.join(archive.batch_folder, "batch.json"))
+        )
+        self.assertFalse(os.path.exists(archive.batch_folder + ".zip"))
+
+    def test_empty_manifest_is_not_publishable(self):
+        self.assertTrue(is_publishable({
+            "status": "CLOSED", "counts": {"total": 1},
+        }))
+        self.assertFalse(is_publishable({
+            "status": "CLOSED", "counts": {"total": 0},
+        }))
+        self.assertFalse(is_publishable({"status": "CLOSED"}))
+
+    def test_empty_closed_batch_does_not_reach_the_analyst(self):
+        queue_dir = Path(self.tmp.name) / "queue"
+        remote_root = Path(self.tmp.name) / "remote"
+        remote_root.mkdir()
+        batch_dir = (
+            Path(self.root) / "2026-09-29" / "empty_batch"
+        )
+        batch_dir.mkdir(parents=True)
+        (batch_dir / TARGET_JSON_NAME).write_text(json.dumps({
+            "batch_id": "empty_batch", "status": "CLOSED",
+            "counts": {"total": 0, "good": 0, "bad": 0, "cleanup": 0},
+            "parts": [],
+        }), encoding="utf-8")
+
+        delivered = scan_and_send_all_batches(
+            self.root, queue_dir=queue_dir, remote_root=remote_root,
+        )
+
+        self.assertEqual(delivered, 0)
+        self.assertFalse((remote_root / "empty_batch").exists())
+        self.assertEqual(list(queue_dir.rglob(TARGET_JSON_NAME)), [])
+
+    def test_discard_if_empty_removes_folder(self):
+        archive = self.make_archive()
+        archive.finalize(1, "GOOD", "accepted", [], 1)
+        # Деталь откатили -- партия снова пустая, папку можно убрать.
+        archive._batch_stats = {
+            "total": 0, "good": 0, "bad": 0, "cleanup": 0,
+        }
+        self.assertTrue(archive.discard_if_empty())
+        self.assertFalse(os.path.isdir(archive.batch_folder))
+        # Папку вернули -- деталь снова можно записать.
+        self.store_part(archive)
+        self.assertFalse(archive.discard_if_empty())
+        self.assertTrue(os.path.isdir(archive.batch_folder))
 
     def test_close_manifest_then_scan_delivers_closed_status(self):
         archive = self.make_archive()

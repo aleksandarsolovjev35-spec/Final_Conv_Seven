@@ -144,15 +144,25 @@ def read_manifest(batch_dir):
 
 
 def is_publishable(manifest) -> bool:
-    """Публиковать можно только закрытый манифест.
+    """Публиковать можно только закрытый непустой манифест.
 
     Незакрытая партия ещё может измениться: если сжатие сорвалось, она
     остаётся ``OPEN`` и будет продолжена. Публикация её ``CLOSED``-копии
-    дала бы аналитику закрытую партию, которой на линии нет.
+    дала бы аналитику закрытую партию, которой на линии нет. Пустая
+    партия (``counts.total == 0``) аналитику не нужна.
     """
     if not isinstance(manifest, dict):
         return False
-    return str(manifest.get("status", "OPEN")).upper() == "CLOSED"
+    if str(manifest.get("status", "OPEN")).upper() != "CLOSED":
+        return False
+    # Пустая партия (без единой детали) аналитику не нужна.
+    raw_counts = manifest.get("counts")
+    counts = raw_counts if isinstance(raw_counts, dict) else {}
+    try:
+        total = int(counts.get("total") or 0)
+    except (TypeError, ValueError, OverflowError):
+        total = 0
+    return total > 0
 
 
 def copy_json_to_local_queue(

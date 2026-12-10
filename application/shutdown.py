@@ -188,10 +188,15 @@ class ShutdownManager:
             print(f"[SHUTDOWN] Закрытие манифеста партии не удалось: {exc}")
         zipped = self._safe_compress(archive)
         if not zipped:
-            print(
-                "[SHUTDOWN] Партия не сжата: отправка аналитику отложена, "
-                "партия остаётся открытой"
-            )
+            if self._is_empty(archive):
+                print(
+                    "[SHUTDOWN] Пустая партия удалена: отправлять нечего"
+                )
+            else:
+                print(
+                    "[SHUTDOWN] Партия не сжата: отправка аналитику "
+                    "отложена, партия остаётся открытой"
+                )
             return
         try:
             self._send_batch_manifests(archive, zipped)
@@ -207,6 +212,17 @@ class ShutdownManager:
             self.batch_sender(root)
         else:
             self.batch_sender(root, zipped_path=zipped)
+
+    @staticmethod
+    def _is_empty(archive) -> bool:
+        checker = getattr(archive, "is_empty", None)
+        if callable(checker):
+            return bool(checker())
+        stats = getattr(archive, "_batch_stats", None) or {}
+        try:
+            return int(stats.get("total") or 0) <= 0
+        except (TypeError, ValueError):
+            return False
 
     @staticmethod
     def _close_manifest(archive) -> None:

@@ -519,7 +519,7 @@ class PartArchive:
             if not os.path.isdir(self.batch_folder):
                 self.status = "CLOSED"
                 return None
-            if self._batch_stats["total"] <= 0:
+            if self.is_empty():
                 shutil.rmtree(self.batch_folder, ignore_errors=True)
                 self.status = "CLOSED"
                 return None
@@ -969,6 +969,10 @@ class PartArchive:
         }
         self._write_json(os.path.join(self.batch_folder, "batch.json"), manifest)
 
+    def is_empty(self) -> bool:
+        """Партия без единой детали: её не сжимают и не отправляют."""
+        return int(self._batch_stats.get("total") or 0) <= 0
+
     def close_manifest(self) -> None:
         """Дописать финальный ``batch.json`` со статусом ``CLOSED``.
 
@@ -977,10 +981,27 @@ class PartArchive:
         партию, а не промежуточный ``OPEN``-манифест. Пустая партия (без
         единой детали) манифеста не создаёт: нечего отправлять и сжимать.
         """
-        manifest_path = os.path.join(self.batch_folder, "batch.json")
-        if not os.path.exists(manifest_path):
-            return
-        self._save_batch_manifest(status="CLOSED")
+        with self._lock:
+            if self.is_empty():
+                # Пустая партия не должна уехать аналитику ни через
+                # shutdown, ни через обход архива при следующем старте.
+                return
+            manifest_path = os.path.join(self.batch_folder, "batch.json")
+            if not os.path.exists(manifest_path):
+                return
+            self._save_batch_manifest(status="CLOSED")
+
+    def discard_if_empty(self) -> bool:
+        """Удалить папку пустой партии. Возвращает ``True``, если удалили."""
+        with self._lock:
+            if not self.is_empty():
+                return False
+            if not os.path.isdir(self.batch_folder):
+                self.status = "CLOSED"
+                return False
+            shutil.rmtree(self.batch_folder, ignore_errors=True)
+            self.status = "CLOSED"
+            return True
 
     # ---------- сжатие ----------
 
@@ -1000,6 +1021,12 @@ class PartArchive:
         with os.scandir(batch_folder) as entries:
             if not any(entries):
                 return None
+        if self.is_empty():
+            # Партия без деталей: ZIP аналитику не нужен, папку убираем.
+            shutil.rmtree(batch_folder, ignore_errors=True)
+            self.status = "CLOSED"
+            print("[ARCHIVE] Пустая партия удалена без сжатия")
+            return None
 
         zip_path = batch_folder + ".zip"
         temp_zip = zip_path + ".tmp"

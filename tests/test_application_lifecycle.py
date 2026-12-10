@@ -798,6 +798,41 @@ class ExitAndShutdownTest(unittest.TestCase):
         )]
         self.assertEqual(order, sorted(order))
 
+    def test_shutdown_empty_batch_is_discarded_without_sending(self):
+        """Пустая партия не сжимается и не уезжает аналитику при выходе."""
+        events = []
+        monitor = FakeMonitor(events)
+        runtime = RuntimeState(monitor=monitor)
+        runtime.cycle = FakeCycle(events)
+        runtime.cameras = SimpleNamespace(
+            release=lambda: events.append("cameras.release")
+        )
+        runtime.transport = FakeTransport(events)
+
+        def compress():
+            events.append("archive.compress")
+            return None
+
+        runtime.archive = SimpleNamespace(
+            root_folder="archive",
+            _batch_stats={"total": 0},
+            close_manifest=lambda: events.append("manifest.close"),
+            compress=compress,
+        )
+        manager = ShutdownManager(
+            runtime,
+            thread_factory=ImmediateThread,
+            batch_sender=lambda root, **_kwargs: self.fail(
+                "пустая партия не должна отправляться"
+            ),
+        )
+
+        manager.shutdown()
+
+        self.assertIn("manifest.close", events)
+        self.assertIn("archive.compress", events)
+        self.assertIn("cameras.release", events)
+
     def test_shutdown_sender_failure_does_not_skip_compression(self):
         events = []
         monitor = FakeMonitor(events)
