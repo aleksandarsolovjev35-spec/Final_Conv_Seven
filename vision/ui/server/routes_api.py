@@ -246,6 +246,11 @@ def setup_api_routes(app, server):
     async def api_detach_batch():
         return await batch_action(server.detach_batch)
 
+    @app.post("/api/batches/republish")
+    async def api_republish_batches():
+        """Повторить отправку закрытых партий, застрявших в ZIP."""
+        return await batch_action(server.republish_closed_batches)
+
     # Обязательный архив партий: до начала партии меняется только корневая папка.
 
     @app.get("/api/archive/settings")

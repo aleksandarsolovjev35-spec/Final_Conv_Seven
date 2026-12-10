@@ -318,6 +318,65 @@ class BatchManagementApiTest(unittest.TestCase):
         self.assertEqual(len(retryable), 1)
         self.assertEqual(retryable[0]["status"], "OPEN")
 
+    def test_close_reports_delivery_state_to_the_operator(self):
+        """Партия закрыта, но доставка могла не удаться -- это видно в ответе."""
+        self.server.open_batch("DeliveryLot")
+        self.server.archive.finalize(1, "GOOD", "accepted", [], 1)
+
+        response = self.client.post("/api/batches/close")
+
+        self.assertEqual(response.status_code, 200)
+        delivery = response.json()["batch"]["delivery"]
+        self.assertTrue(delivery["attempted"])
+        self.assertIn(
+            delivery["state"], ("delivered", "queued", "failed"),
+        )
+        if delivery["state"] == "failed":
+            self.assertIn("не отправлена", delivery["message"])
+
+    def test_close_warns_when_queue_is_unreachable(self):
+        """Очередь недоступна: оператор получает предупреждение, а не тишину."""
+        self.server.open_batch("QueueBroken")
+        archive = self.server.archive
+        archive.finalize(1, "GOOD", "accepted", [], 1)
+        blocked = Path(self.tmp.name) / "blocked"
+        blocked.write_text("not a directory", encoding="utf-8")
+
+        with mock.patch("json_sender.LOCAL_QUEUE_DIR", blocked):
+            response = self.client.post("/api/batches/close")
+
+        self.assertEqual(response.status_code, 200)
+        delivery = response.json()["batch"]["delivery"]
+        self.assertEqual(delivery["state"], "failed")
+        self.assertFalse(delivery["delivered"])
+        self.assertFalse(delivery["queued"])
+        self.assertIn("повторите отправку", delivery["message"])
+        # ZIP всё равно создан: данные партии не потеряны.
+        self.assertTrue(os.path.isfile(archive.batch_folder + ".zip"))
+
+    def test_republish_endpoint_sends_closed_zip_missing_from_queue(self):
+        """Закрытые ZIP, застрявшие без публикации, отправляются повтором."""
+        self.server.open_batch("StuckZip")
+        self.server.archive.finalize(1, "GOOD", "accepted", [], 1)
+        blocked = Path(self.tmp.name) / "blocked"
+        blocked.write_text("not a directory", encoding="utf-8")
+        with mock.patch("json_sender.LOCAL_QUEUE_DIR", blocked):
+            self.client.post("/api/batches/close")
+
+        remote = Path(self.tmp.name) / "remote"
+        remote.mkdir()
+        with mock.patch("json_sender.LOCAL_QUEUE_DIR", Path(self.tmp.name) / "queue"), \
+                mock.patch("json_sender.REMOTE_ROOT", remote):
+            response = self.client.post("/api/batches/republish")
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["batch"]
+        self.assertEqual(result["repeated"], 1)
+        self.assertEqual(result["failed"], [])
+        self.assertTrue(
+            (remote / "StuckZip" / "batch.json").is_file(),
+        )
+
     def test_failed_compression_never_publishes_closed_manifest(self):
         """Регресс: аналитик не должен видеть CLOSED у открытой партии.
 

@@ -794,8 +794,18 @@ class UIServer:
             if batch_id not in open_batches:
                 raise RuntimeError("Партия не найдена или уже закрыта")
             archive = PartArchive.resume(root, batch_id)
-        from json_sender import send_batch_json
-        result = archive.close_batch(sender=send_batch_json)
+        from json_sender import is_waiting_in_queue, send_batch_json
+        delivery = {"attempted": False, "delivered": False, "queued": False}
+
+        def publish(path):
+            # Отправка идёт после сжатия: манифест публикуется из ZIP.
+            delivery["attempted"] = True
+            delivery["delivered"] = bool(send_batch_json(path))
+            # Очередь хранит только недоставленное: если манифеста там
+            # больше нет, копия легла в очередь и уйдёт при старте.
+            delivery["queued"] = is_waiting_in_queue(path)
+
+        result = archive.close_batch(sender=publish)
         batch_stats = getattr(archive, "_batch_stats", {}) or {}
         if int(batch_stats.get("total", 0) or 0) > 0 and result is None:
             raise RuntimeError(
@@ -804,7 +814,62 @@ class UIServer:
         self.batch_selected = False
         self.batch_root_folder = archive.root_folder
         self._notify_archive_changed(None)
-        return self.batch_status_payload()
+        payload = self.batch_status_payload()
+        payload["delivery"] = self._delivery_status(delivery)
+        return payload
+
+    def _delivery_status(self, delivery) -> dict:
+        """Итог публикации закрытой партии для оператора.
+
+        Партия уже закрыта и сжата -- это не ошибка операции. Но если
+        манифест не попал ни на ПК аналитика, ни в очередь, оператор
+        должен знать: копия лежит только внутри ZIP, и публикацию можно
+        повторить.
+        """
+        status = dict(delivery or {})
+        if not status.get("attempted"):
+            status["state"] = "not_required"
+            status["message"] = ""
+        elif status.get("delivered"):
+            status["state"] = "delivered"
+            status["message"] = ""
+        elif status.get("queued"):
+            status["state"] = "queued"
+            status["message"] = (
+                "ПК аналитика недоступен: манифест остался в локальной "
+                "очереди и уйдёт при следующем запуске"
+            )
+        else:
+            status["state"] = "failed"
+            status["message"] = (
+                "Манифест не попал в очередь: партия закрыта, но аналитику "
+                "не отправлена. Проверьте папку очереди и повторите отправку"
+            )
+        return status
+
+    def republish_closed_batches(self) -> dict:
+        """Повторить публикацию закрытых ZIP, которых нет в очереди/на шаре."""
+        from json_sender import (
+            find_unpublished_batches, publish_batch_zip, sync_local_queue,
+        )
+
+        root = self.batch_root_folder or getattr(self.archive, "root_folder", None)
+        if not root:
+            raise RuntimeError("Папка архива не настроена")
+        missing = find_unpublished_batches(root)
+        delivered = 0
+        failed = []
+        for zip_path in missing:
+            if publish_batch_zip(zip_path):
+                delivered += 1
+            else:
+                failed.append(zip_path.stem)
+        delivered += sync_local_queue()
+        return {
+            "repeated": len(missing),
+            "delivered": delivered,
+            "failed": failed,
+        }
 
     def archive_editable(self) -> bool:
         """Настройки архива меняются только при остановленной линии."""

@@ -175,7 +175,8 @@ class JsonSenderTest(unittest.TestCase):
         legacy_file = legacy / "old_batch" / TARGET_JSON_NAME
         legacy_file.parent.mkdir(parents=True)
         legacy_file.write_text(
-            json.dumps({"batch_id": "old_batch"}), encoding="utf-8",
+            json.dumps({"batch_id": "old_batch", "status": "CLOSED"}),
+            encoding="utf-8",
         )
         self.remote_root.mkdir()
 

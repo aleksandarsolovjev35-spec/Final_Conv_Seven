@@ -484,6 +484,12 @@ async function batchRequest(path, payload) {
             const returnedInput = document.getElementById('batch-returned-input');
             if (returnedInput) returnedInput.checked = false;
         }
+        // Партия закрыта, но манифест мог не попасть в очередь аналитика:
+        // оператор должен увидеть предупреждение, а не молчание.
+        const delivery = result && result.batch && result.batch.delivery;
+        if (delivery && delivery.state === 'failed') {
+            showControlError(delivery.message);
+        }
         const tasks = [apiGet('/api/batches')];
         if (typeof fetchStatus === 'function') {
             tasks.push(fetchStatus());

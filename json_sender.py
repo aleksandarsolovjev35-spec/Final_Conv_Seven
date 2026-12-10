@@ -80,10 +80,23 @@ LOCAL_QUEUE_DIR = _default_local_queue_dir()
 REMOTE_ROOT = Path("Z:/")
 
 
-def is_remote_available(remote_root: Path | str = REMOTE_ROOT) -> bool:
+def _queue_dir(queue_dir=None) -> Path:
+    """Активная папка очереди: константа модуля читается при вызове.
+
+    Значения по умолчанию, вычисленные на импорте, ломают подмену
+    ``LOCAL_QUEUE_DIR`` (в том числе в тестах и при смене политики пути).
+    """
+    return LOCAL_QUEUE_DIR if queue_dir is None else Path(queue_dir)
+
+
+def _remote_root(remote_root=None) -> Path:
+    return REMOTE_ROOT if remote_root is None else Path(remote_root)
+
+
+def is_remote_available(remote_root=None) -> bool:
     """Проверяет, доступен ли сетевой диск Z:."""
     try:
-        root = Path(remote_root)
+        root = _remote_root(remote_root)
         return root.exists() and root.is_dir()
     except OSError:
         return False
@@ -145,7 +158,7 @@ def is_publishable(manifest) -> bool:
 def copy_json_to_local_queue(
     batch_dir,
     json_path,
-    queue_dir: Path | str = LOCAL_QUEUE_DIR,
+    queue_dir: Path | str | None = None,
     *,
     manifest=None,
 ) -> Path | None:
@@ -164,6 +177,7 @@ def copy_json_to_local_queue(
     """
     batch_dir = batch_dir_of(batch_dir)
     json_path = Path(json_path)
+    queue_dir = _queue_dir(queue_dir)
     if manifest is None:
         manifest = read_manifest(batch_dir)
         if manifest is None:
@@ -282,7 +296,7 @@ def _remote_slot_for(
 
 def send_json_to_analytics(
     local_json_path,
-    remote_root: Path | str = REMOTE_ROOT,
+    remote_root: Path | str | None = None,
 ) -> bool:
     """Отправляет ``batch.json`` из очереди на ПК аналитика.
 
@@ -291,6 +305,7 @@ def send_json_to_analytics(
     и уйдёт при следующем запуске программы.
     """
     local_json_path = Path(local_json_path)
+    remote_root = _remote_root(remote_root)
     if not is_remote_available(remote_root):
         print("[JSON] ПК аналитики недоступен; файл останется в очереди")
         return False
@@ -307,8 +322,8 @@ def send_json_to_analytics(
 def send_batch_json(
     batch_dir,
     *,
-    queue_dir: Path | str = LOCAL_QUEUE_DIR,
-    remote_root: Path | str = REMOTE_ROOT,
+    queue_dir: Path | str | None = None,
+    remote_root: Path | str | None = None,
 ) -> bool:
     """Отправить ``batch.json`` одной партии: копия в очередь + доставка.
 
@@ -323,6 +338,8 @@ def send_batch_json(
     программы.
     """
     batch_dir = batch_dir_of(batch_dir)
+    queue_dir = _queue_dir(queue_dir)
+    remote_root = _remote_root(remote_root)
     manifest = read_manifest(batch_dir)
     if manifest is None:
         if not batch_dir.is_dir():
@@ -355,6 +372,85 @@ def send_batch_json(
     return delivered
 
 
+def publish_batch_zip(
+    zipped_path,
+    *,
+    queue_dir: Path | str | None = None,
+    remote_root: Path | str | None = None,
+) -> bool:
+    """Опубликовать уже готовый ZIP партии (повтор после сбоя очереди).
+
+    Партия к этому моменту закрыта и сжата. Если локальная очередь была
+    недоступна (нет прав, занятый путь), манифест остался только внутри
+    ZIP: повторный вызов ставит его в очередь и отправляет аналитику.
+    """
+    batch_dir = batch_dir_of(zipped_path)
+    queue_dir = _queue_dir(queue_dir)
+    remote_root = _remote_root(remote_root)
+    manifest = read_manifest(batch_dir)
+    if manifest is None:
+        print(f"[JSON] Архив партии не читается: {batch_dir}")
+        return False
+    local_json_path = _queue_manifest_from_zip(
+        batch_dir, manifest, queue_dir,
+    )
+    if local_json_path is None:
+        return False
+    delivered = send_json_to_analytics(local_json_path, remote_root)
+    if delivered:
+        remove_from_local_queue(local_json_path)
+    return delivered
+
+
+def find_unpublished_batches(
+    batches_root,
+    *,
+    queue_dir: Path | str | None = None,
+    remote_root: Path | str | None = None,
+) -> list[Path]:
+    """Закрытые ZIP, которых нет ни в очереди, ни на ПК аналитика.
+
+    Так партия не теряется, если в момент закрытия очередь была
+    недоступна: при следующем старте публикация повторяется.
+    """
+    root = Path(batches_root)
+    if not root.is_dir():
+        return []
+    queue_root = _queue_dir(queue_dir)
+    remote = _remote_root(remote_root)
+    remote_available = is_remote_available(remote_root)
+    missing = []
+    for zip_path in root.rglob("*.zip"):
+        manifest = read_manifest(zip_path.with_suffix(""))
+        if not is_publishable(manifest):
+            continue
+        identity = batch_identity(manifest)
+        slot = zip_path.stem
+        if _queued_identity(queue_root, slot) == identity:
+            continue
+        if remote_available and _remote_identity(remote, slot) == identity:
+            continue
+        missing.append(zip_path)
+    return missing
+
+
+def _queued_identity(queue_root: Path, slot: str) -> str:
+    """Идентичность манифеста в слоте очереди (с учётом суффикса ``~N``)."""
+    for candidate in [queue_root / slot, *queue_root.glob(f"{slot}~*")]:
+        identity = _published_identity(candidate)
+        if identity:
+            return identity
+    return ""
+
+
+def _remote_identity(remote_root: Path, slot: str) -> str:
+    for candidate in [remote_root / slot, *remote_root.glob(f"{slot}~*")]:
+        identity = _published_identity(candidate)
+        if identity:
+            return identity
+    return ""
+
+
 def _queue_manifest_from_zip(
     batch_dir: Path,
     manifest: dict,
@@ -373,7 +469,7 @@ def _queue_manifest_from_zip(
         print(f"[JSON] Не удалось прочитать {zip_path}: {exc}")
         return None
     local_json_path = queue_slot_for(
-        batch_dir, queue_dir, manifest=manifest,
+        batch_dir, _queue_dir(queue_dir), manifest=manifest,
     )
     try:
         _atomic_write_bytes(content, local_json_path)
@@ -382,6 +478,20 @@ def _queue_manifest_from_zip(
         return None
     print(f"[JSON] Сохранено в локальную очередь: {local_json_path}")
     return local_json_path
+
+
+def is_waiting_in_queue(
+    batch_path,
+    queue_dir: Path | str | None = None,
+) -> bool:
+    """Ждёт ли манифест партии доставки в локальной очереди."""
+    batch_dir = batch_dir_of(batch_path)
+    queue_root = _queue_dir(queue_dir)
+    manifest = read_manifest(batch_dir)
+    identity = batch_identity(manifest)
+    if not identity:
+        return False
+    return _queued_identity(queue_root, batch_dir.name) == identity
 
 
 def remove_from_local_queue(local_json_path) -> bool:
@@ -409,12 +519,20 @@ def remove_from_local_queue(local_json_path) -> bool:
     return True
 
 
-def _local_queue_dirs(queue_dir: Path | str | None = None) -> list[Path]:
-    """Возвращает активную очередь и существующую очередь со старого пути."""
-    primary = Path(queue_dir) if queue_dir is not None else LOCAL_QUEUE_DIR
+def _local_queue_dirs(
+    queue_dir: Path | str | None = None,
+    *,
+    include_legacy: bool = True,
+) -> list[Path]:
+    """Возвращает активную очередь и существующую очередь со старого пути.
+
+    ``include_legacy`` снимается, когда путь задан явно: вызывающий код
+    выбрал конкретную очередь и не ждёт подмешивания старой.
+    """
+    primary = _queue_dir(queue_dir)
     result = [primary]
     if (
-        queue_dir is None
+        include_legacy
         and LEGACY_LOCAL_QUEUE_DIR != primary
         and LEGACY_LOCAL_QUEUE_DIR.is_dir()
     ):
@@ -426,18 +544,23 @@ def _local_queue_dirs(queue_dir: Path | str | None = None) -> list[Path]:
 def sync_local_queue(
     *,
     queue_dir: Path | str | None = None,
-    remote_root: Path | str = REMOTE_ROOT,
+    remote_root: Path | str | None = None,
 ) -> int:
     """Догружает все ``batch.json`` из локальной очереди на ПК аналитика.
 
     Возвращает число доставленных файлов. Очередь не создаётся: раз её
     нет -- догружать нечего.
     """
-    queue_dirs = _local_queue_dirs(queue_dir)
+    include_legacy = queue_dir is None
+    queue_dir = _queue_dir(queue_dir)
+    remote_root = _remote_root(remote_root)
+    queue_dirs = _local_queue_dirs(
+        queue_dir, include_legacy=include_legacy,
+    )
     # Queue migration can leave the same batch ID in both the current and
     # legacy roots. Since delivery overwrites the analytics copy, the current
     # queue must win instead of an older legacy file sorted later by path.
-    primary = Path(queue_dir) if queue_dir is not None else LOCAL_QUEUE_DIR
+    primary = queue_dir
     json_files = []
     seen_batch_ids = set()
     for directory in queue_dirs:
@@ -470,7 +593,7 @@ def scan_and_send_all_batches(
     batches_root=None,
     *,
     queue_dir: Path | str | None = None,
-    remote_root: Path | str = REMOTE_ROOT,
+    remote_root: Path | str | None = None,
     zipped_path=None,
 ) -> int:
     """Поставить в очередь и отправить ``batch.json`` всех партий архива.
@@ -485,7 +608,8 @@ def scan_and_send_all_batches(
     доставленных файлов: недоступность ПК аналитика не ошибка, копии
     остаются в очереди и уйдут при следующем старте программы.
     """
-    queue_root = LOCAL_QUEUE_DIR if queue_dir is None else Path(queue_dir)
+    queue_root = _queue_dir(queue_dir)
+    remote_root = _remote_root(remote_root)
     if zipped_path is not None:
         # Только что сжатая партия: публикуем именно её, не сканируя архив.
         batch_dirs = [batch_dir_of(zipped_path)]
@@ -516,6 +640,19 @@ def scan_and_send_all_batches(
             )
         else:
             _queue_manifest_from_zip(batch_dir, manifest, queue_root)
+    if zipped_path is None:
+        # Партии, закрытые при недоступной очереди: их нет ни в очереди,
+        # ни на шаре, хотя ZIP готов. Публикуем повторно.
+        for missing in find_unpublished_batches(
+            Path(batches_root) if batches_root is not None else BATCHES_ROOT,
+            queue_dir=queue_root,
+            remote_root=remote_root,
+        ):
+            manifest = read_manifest(missing.with_suffix(""))
+            if is_publishable(manifest):
+                _queue_manifest_from_zip(
+                    missing.with_suffix(""), manifest, queue_root,
+                )
     return sync_local_queue(queue_dir=queue_dir, remote_root=remote_root)
 
 
