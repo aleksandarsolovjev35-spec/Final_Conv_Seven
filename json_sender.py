@@ -5,12 +5,19 @@
     архив партии ──> локальная очередь ──> сетевой диск Z:
                      Protocols\\json         <партия>\\batch.json
 
-1. При завершении программы (или вручную) ``batch.json`` каждой партии
-   копируется в локальную очередь -- даже если ПК аналитика выключен.
+1. Партия сначала финализируется (``batch.json`` со статусом ``CLOSED``,
+   затем ZIP), и только после этого ``batch.json`` копируется в локальную
+   очередь -- даже если ПК аналитика выключен. Незакрытую партию
+   публиковать нельзя: если сжатие сорвалось, партия остаётся ``OPEN`` и
+   продолжится, а аналитик не должен видеть по ней ``CLOSED``-манифест.
 2. Если сетевой диск доступен, файлы уезжают на него в папку партии.
 3. При каждом старте программы очередь догружается
    (:func:`sync_local_queue`), поэтому партии не теряются, сколько бы
    времени ПК аналитика ни был недоступен.
+
+Манифест читается как из распакованной папки партии, так и из
+``<партия>.zip``: после успешного сжатия папки уже нет, и публикуется
+именно тот ``batch.json``, который лежит в готовом архиве.
 
 Все копирования атомарны (временный файл + ``os.replace``): обрыв связи
 не оставляет на ПК аналитика битый ``batch.json``.
@@ -24,8 +31,10 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import shutil
+import zipfile
 from pathlib import Path
 
 
@@ -80,21 +89,93 @@ def is_remote_available(remote_root: Path | str = REMOTE_ROOT) -> bool:
         return False
 
 
+def batch_dir_of(path) -> Path:
+    """Путь папки партии: принимает и папку, и ``<партия>.zip``."""
+    path = Path(path)
+    if path.suffix.lower() == ".zip":
+        return path.with_suffix("")
+    return path
+
+
+def batch_zip_path(batch_dir) -> Path:
+    """Путь к ZIP-архиву распакованной папки партии."""
+    batch_dir = Path(batch_dir)
+    return batch_dir.with_name(batch_dir.name + ".zip")
+
+
+def read_manifest(batch_dir):
+    """Прочитать ``batch.json`` партии: из папки или из готового ZIP.
+
+    После успешного сжатия папка партии удалена, и единственный источник
+    манифеста -- ``<партия>.zip``. Возвращает ``dict`` или ``None``, если
+    манифеста нет или он повреждён.
+    """
+    batch_dir = batch_dir_of(batch_dir)
+    folder_manifest = batch_dir / TARGET_JSON_NAME
+    if folder_manifest.is_file():
+        try:
+            with folder_manifest.open(encoding="utf-8") as stream:
+                manifest = json.load(stream)
+        except (OSError, ValueError):
+            return None
+        return manifest if isinstance(manifest, dict) else None
+    zip_path = batch_zip_path(batch_dir)
+    if not zip_path.is_file():
+        return None
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            manifest = json.loads(archive.read(TARGET_JSON_NAME))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return None
+    return manifest if isinstance(manifest, dict) else None
+
+
+def is_publishable(manifest) -> bool:
+    """Публиковать можно только закрытый манифест.
+
+    Незакрытая партия ещё может измениться: если сжатие сорвалось, она
+    остаётся ``OPEN`` и будет продолжена. Публикация её ``CLOSED``-копии
+    дала бы аналитику закрытую партию, которой на линии нет.
+    """
+    if not isinstance(manifest, dict):
+        return False
+    return str(manifest.get("status", "OPEN")).upper() == "CLOSED"
+
+
 def copy_json_to_local_queue(
     batch_dir,
     json_path,
     queue_dir: Path | str = LOCAL_QUEUE_DIR,
+    *,
+    manifest=None,
 ) -> Path | None:
-    """Копирует ``batch.json`` партии в локальную очередь.
+    """Копирует ``batch.json`` закрытой партии в локальную очередь.
 
     В очереди создаётся папка с именем партии; копия пишется атомарно
     и с перезаписью, поэтому очередь всегда держит свежую версию
-    манифеста. Возвращает путь к копии или ``None`` при ошибке.
+    манифеста. Незакрытая партия (``OPEN``) в очередь не попадает: она
+    ещё изменится, а аналитик не должен получать по ней ``CLOSED``.
+    Возвращает путь к копии или ``None``, если копировать нечего.
     """
-    batch_name = Path(batch_dir).name
+    batch_dir = batch_dir_of(batch_dir)
+    batch_name = batch_dir.name
+    json_path = Path(json_path)
+    if manifest is None:
+        manifest = read_manifest(Path(batch_dir))
+        if manifest is None:
+            try:
+                with json_path.open(encoding="utf-8") as stream:
+                    manifest = json.load(stream)
+            except (OSError, ValueError):
+                manifest = None
+    if not is_publishable(manifest):
+        print(
+            f"[JSON] Партия не закрыта, в очередь не ставим: {batch_name}"
+        )
+        return None
     try:
         local_json_path = Path(queue_dir) / batch_name / TARGET_JSON_NAME
-        _atomic_copy(Path(json_path), local_json_path)
+        _atomic_copy(json_path, local_json_path)
         print(f"[JSON] Сохранено в локальную очередь: {local_json_path}")
         return local_json_path
     except Exception as exc:
@@ -136,24 +217,69 @@ def send_batch_json(
 ) -> bool:
     """Отправить ``batch.json`` одной партии: копия в очередь + доставка.
 
-    Точка вызова после окончания проверки партии. Возвращает ``True``
-    только если файл добрался до ПК аналитика; при сбое копия остаётся
-    в локальной очереди и уйдёт при следующем старте программы.
+    Вызывается только после успешной финализации партии: сначала
+    закрывается манифест, затем создаётся ZIP, и лишь потом манифест
+    публикуется. Поэтому незакрытая партия не отправляется, а после
+    сжатия манифест читается прямо из ``<партия>.zip``.
+
+    Возвращает ``True`` только если файл добрался до ПК аналитика; при
+    сбое копия остаётся в локальной очереди и уйдёт при следующем старте
+    программы.
     """
-    batch_dir = Path(batch_dir)
-    if not batch_dir.is_dir():
-        print(f"[JSON] Папка партии не найдена: {batch_dir}")
+    batch_dir = batch_dir_of(batch_dir)
+    manifest = read_manifest(batch_dir)
+    if manifest is None:
+        if not batch_dir.is_dir():
+            print(f"[JSON] Папка партии не найдена: {batch_dir}")
+        else:
+            print(f"[JSON] В партии нет {TARGET_JSON_NAME}: {batch_dir}")
+        return False
+    if not is_publishable(manifest):
+        print(
+            "[JSON] Партия не закрыта, отправка отменена: "
+            f"{batch_dir.name}"
+        )
         return False
     json_path = batch_dir / TARGET_JSON_NAME
-    if not json_path.exists():
-        print(f"[JSON] В партии нет {TARGET_JSON_NAME}: {batch_dir}")
-        return False
-    local_json_path = copy_json_to_local_queue(
-        batch_dir, json_path, queue_dir
-    )
+    if json_path.is_file():
+        local_json_path = copy_json_to_local_queue(
+            batch_dir, json_path, queue_dir, manifest=manifest,
+        )
+    else:
+        # Партия уже сжата: публикуем ровно тот манифест, что в ZIP.
+        local_json_path = _queue_manifest_from_zip(
+            batch_dir, manifest, queue_dir,
+        )
     if local_json_path is None:
         return False
     return send_json_to_analytics(local_json_path, remote_root)
+
+
+def _queue_manifest_from_zip(
+    batch_dir: Path,
+    manifest: dict,
+    queue_dir: Path | str,
+) -> Path | None:
+    """Положить ``batch.json`` из ZIP в локальную очередь.
+
+    Используется, когда распакованной папки партии уже нет: публикуется
+    ровно тот манифест, который лежит в готовом архиве.
+    """
+    zip_path = batch_zip_path(batch_dir)
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            content = archive.read(TARGET_JSON_NAME)
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        print(f"[JSON] Не удалось прочитать {zip_path}: {exc}")
+        return None
+    local_json_path = Path(queue_dir) / batch_dir.name / TARGET_JSON_NAME
+    try:
+        _atomic_write_bytes(content, local_json_path)
+    except Exception as exc:
+        print(f"[JSON] Ошибка копирования в локальную очередь: {exc}")
+        return None
+    print(f"[JSON] Сохранено в локальную очередь: {local_json_path}")
+    return local_json_path
 
 
 def _local_queue_dirs(queue_dir: Path | str | None = None) -> list[Path]:
@@ -213,39 +339,68 @@ def scan_and_send_all_batches(
     *,
     queue_dir: Path | str | None = None,
     remote_root: Path | str = REMOTE_ROOT,
+    zipped_path=None,
 ) -> int:
     """Поставить в очередь и отправить ``batch.json`` всех партий архива.
 
-    Рекурсивно ищет папки ``batch_*`` (включая подпапки по датам; ZIP
-    прошлых партий игнорируются), ставит их манифесты в локальную очередь,
-    затем догружает очередь целиком -- в том числе то, что осталось с
+    Если передан ``zipped_path``, публикуется только эта партия (свежий
+    ZIP после сжатия); иначе рекурсивно обходится весь архив: и
+    распакованные папки партий (включая подпапки по датам), и готовые
+    ``<партия>.zip``. Публикуются только закрытые
+    манифесты: незакрытая партия остаётся на линии и будет продолжена.
+    Затем очередь догружается целиком -- в том числе то, что осталось с
     прошлых запусков. Может запускаться вручную. Возвращает число
     доставленных файлов: недоступность ПК аналитика не ошибка, копии
     остаются в очереди и уйдут при следующем старте программы.
     """
     queue_root = LOCAL_QUEUE_DIR if queue_dir is None else Path(queue_dir)
-    root = Path(batches_root) if batches_root is not None else BATCHES_ROOT
-    if not root.is_dir():
-        print(f"[JSON] Папка архива не найдена: {root}")
-        return sync_local_queue(queue_dir=queue_dir, remote_root=remote_root)
-    batch_dirs = sorted(
-        path.parent for path in root.rglob(TARGET_JSON_NAME)
-        if path.is_file()
-    )
-    for batch_dir in batch_dirs:
+    if zipped_path is not None:
+        # Только что сжатая партия: публикуем именно её, не сканируя архив.
+        batch_dirs = [batch_dir_of(zipped_path)]
+    else:
+        root = (
+            Path(batches_root) if batches_root is not None else BATCHES_ROOT
+        )
+        if not root.is_dir():
+            print(f"[JSON] Папка архива не найдена: {root}")
+            return sync_local_queue(
+                queue_dir=queue_dir, remote_root=remote_root,
+            )
+        batch_dirs = {
+            path.parent for path in root.rglob(TARGET_JSON_NAME)
+            if path.is_file()
+        }
+        batch_dirs.update(
+            path.with_suffix("") for path in root.rglob("*.zip")
+        )
+    for batch_dir in sorted(batch_dirs):
+        manifest = read_manifest(batch_dir)
+        if not is_publishable(manifest):
+            continue
         json_path = batch_dir / TARGET_JSON_NAME
-        try:
-            import json
-            with json_path.open(encoding="utf-8") as stream:
-                manifest = json.load(stream)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(manifest, dict):
-            continue
-        if str(manifest.get("status", "OPEN")).upper() != "CLOSED":
-            continue
-        copy_json_to_local_queue(batch_dir, json_path, queue_root)
+        if json_path.is_file():
+            copy_json_to_local_queue(
+                batch_dir, json_path, queue_root, manifest=manifest,
+            )
+        else:
+            _queue_manifest_from_zip(batch_dir, manifest, queue_root)
     return sync_local_queue(queue_dir=queue_dir, remote_root=remote_root)
+
+
+def _atomic_write_bytes(content: bytes, dst: Path) -> None:
+    """Атомарно записать байты: временный файл + ``os.replace``."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.name + ".tmp")
+    try:
+        with open(tmp, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, dst)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def _atomic_copy(src: Path, dst: Path) -> None:

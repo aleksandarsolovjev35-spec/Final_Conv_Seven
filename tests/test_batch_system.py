@@ -291,7 +291,9 @@ class BatchManagementApiTest(unittest.TestCase):
             return original_replace(source, destination)
 
         with (
-            mock.patch("json_sender.send_batch_json", return_value=False),
+            mock.patch(
+                "json_sender.send_batch_json", return_value=False,
+            ) as sender,
             mock.patch(
                 "inspection.part_archive.os.replace",
                 side_effect=fail_install_zip,
@@ -303,6 +305,8 @@ class BatchManagementApiTest(unittest.TestCase):
 
         self.assertEqual(response.status_code, 409)
         self.assertIn("оставлена открытой", response.json()["error"])
+        # Сжатие сорвалось -- аналитику не уходит ничего.
+        sender.assert_not_called()
         self.assertTrue(self.server.batch_selected)
         self.assertTrue(batch_folder.is_dir())
         with (batch_folder / "batch.json").open(encoding="utf-8") as stream:
@@ -313,6 +317,42 @@ class BatchManagementApiTest(unittest.TestCase):
         ]
         self.assertEqual(len(retryable), 1)
         self.assertEqual(retryable[0]["status"], "OPEN")
+
+    def test_failed_compression_never_publishes_closed_manifest(self):
+        """Регресс: аналитик не должен видеть CLOSED у открытой партии.
+
+        Сжатие падает -> партия остаётся OPEN и продолжится. Если бы
+        манифест уехал до сжатия, у аналитика осталась бы «закрытая»
+        партия с неполными данными, а очередь перезалила бы её при
+        следующем старте.
+        """
+        self.server.open_batch("BrokenZip")
+        archive = self.server.archive
+        archive.finalize(1, "GOOD", "accepted", [], 1)
+        zip_path = archive.batch_folder + ".zip"
+        original_replace = os.replace
+
+        def fail_install_zip(source, destination):
+            if os.fspath(destination) == zip_path:
+                raise OSError("simulated disk failure")
+            return original_replace(source, destination)
+
+        with (
+            mock.patch("json_sender.send_batch_json") as sender,
+            mock.patch(
+                "inspection.part_archive.os.replace",
+                side_effect=fail_install_zip,
+            ),
+        ):
+            response = self.client.post(
+                "/api/batches/close", json={"batch_id": "BrokenZip"},
+            )
+
+        self.assertEqual(response.status_code, 409)
+        sender.assert_not_called()
+        # Партия осталась открытой и доступна для продолжения.
+        listed = self.client.get("/api/batches").json()["batches"]
+        self.assertIn("BrokenZip", [item["batch_id"] for item in listed])
 
     def test_closed_batches_stay_archived_but_disappear_from_ui_list(self):
         self.server.open_batch("ClosedLot")
@@ -325,7 +365,9 @@ class BatchManagementApiTest(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        sender.assert_called_once_with(archive.batch_folder)
+        # Аналитику отдаётся готовый ZIP, а не ещё не сжатая папка.
+        sender.assert_called_once_with(archive.batch_folder + ".zip")
+        self.assertTrue(os.path.isfile(archive.batch_folder + ".zip"))
         stored = PartArchive.list_batches(self.tmp.name)
         self.assertEqual(stored[0]["batch_id"], "ClosedLot")
         self.assertEqual(stored[0]["status"], "CLOSED")
@@ -456,7 +498,7 @@ class BatchManagementApiTest(unittest.TestCase):
         with mock.patch("json_sender.send_batch_json", return_value=False) as sender:
             result = self.client.post("/api/batches/close")
         self.assertEqual(result.status_code, 200)
-        sender.assert_called_once()
+        sender.assert_called_once_with(expected_zip)
         self.assertFalse(self.server.batch_selected)
         self.assertTrue(os.path.isfile(expected_zip))
 
@@ -473,7 +515,7 @@ class BatchManagementApiTest(unittest.TestCase):
                 "/api/batches/close", json={"batch_id": "CloseFromList"},
             )
         self.assertEqual(result.status_code, 200)
-        sender.assert_called_once()
+        sender.assert_called_once_with(expected_zip)
         self.assertFalse(self.server.batch_selected)
         self.assertTrue(os.path.isfile(expected_zip))
 

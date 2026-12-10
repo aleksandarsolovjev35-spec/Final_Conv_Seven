@@ -767,14 +767,18 @@ class ExitAndShutdownTest(unittest.TestCase):
         runtime.transport = FakeTransport(events)
         sender_roots = []
 
-        def batch_sender(root):
+        def batch_sender(root, **_kwargs):
             sender_roots.append(root)
             events.append("json.send")
+
+        def compress():
+            events.append("archive.compress")
+            return "archive/2026-12-10/0001_2026_12_10.zip"
 
         runtime.archive = SimpleNamespace(
             root_folder="archive",
             close_manifest=lambda: events.append("manifest.close"),
-            compress=lambda: events.append("archive.compress"),
+            compress=compress,
         )
         manager = ShutdownManager(
             runtime,
@@ -786,10 +790,10 @@ class ExitAndShutdownTest(unittest.TestCase):
 
         # Отправка получает фактический корень архива из конфигурации.
         self.assertEqual(sender_roots, ["archive"])
-        # Манифест закрывается до отправки, отправка -- до сжатия,
-        # сжатие -- до освобождения камер.
+        # Манифест закрывается до сжатия, а отправка идёт только после
+        # успешного ZIP -- до освобождения камер.
         order = [events.index(name) for name in (
-            "manifest.close", "json.send", "archive.compress",
+            "manifest.close", "archive.compress", "json.send",
             "cameras.release",
         )]
         self.assertEqual(order, sorted(order))
@@ -838,15 +842,19 @@ class ExitAndShutdownTest(unittest.TestCase):
         def failing_close():
             raise RuntimeError("disk full")
 
+        def compress():
+            events.append("archive.compress")
+            return "archive/2026-12-10/0001_2026_12_10.zip"
+
         runtime.archive = SimpleNamespace(
             root_folder="archive",
             close_manifest=failing_close,
-            compress=lambda: events.append("archive.compress"),
+            compress=compress,
         )
         manager = ShutdownManager(
             runtime,
             thread_factory=ImmediateThread,
-            batch_sender=lambda _root: events.append("json.send"),
+            batch_sender=lambda _root, **_kwargs: events.append("json.send"),
         )
 
         manager.shutdown()

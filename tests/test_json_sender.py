@@ -20,6 +20,8 @@ from inspection.part_archive import PartArchive
 from json_sender import (
     TARGET_JSON_NAME,
     _default_local_queue_dir,
+    is_publishable,
+    read_manifest,
     copy_json_to_local_queue,
     is_remote_available,
     scan_and_send_all_batches,
@@ -394,6 +396,92 @@ class PartArchiveCloseManifestTest(unittest.TestCase):
         )
         # Пустая партия по-прежнему не архивируется.
         self.assertIsNone(archive.compress())
+
+    def test_send_batch_json_accepts_finished_zip(self):
+        """После сжатия папки уже нет -- манифест берётся из ZIP."""
+        archive = PartArchive(
+            self.root, "batch_zip", "Иванов Иван Иванович",
+            create_manifest=True, date_folder="2026-09-29",
+        )
+        self.store_part(archive)
+        zip_path = archive.compress()
+        self.assertFalse(os.path.isdir(archive.batch_folder))
+        remote_root = Path(self.tmp.name) / "remote"
+        remote_root.mkdir()
+
+        delivered = send_batch_json(
+            zip_path,
+            queue_dir=Path(self.tmp.name) / "queue",
+            remote_root=remote_root,
+        )
+
+        self.assertTrue(delivered)
+        with (remote_root / "batch_zip" / TARGET_JSON_NAME).open(
+            encoding="utf-8",
+        ) as stream:
+            manifest = json.load(stream)
+        self.assertEqual(manifest["status"], "CLOSED")
+        self.assertEqual(manifest["counts"]["total"], 1)
+
+    def test_open_manifest_is_never_published(self):
+        """Незакрытая партия не попадает ни в очередь, ни к аналитику."""
+        queue_dir = Path(self.tmp.name) / "queue"
+        remote_root = Path(self.tmp.name) / "remote"
+        remote_root.mkdir()
+        archive = self.make_archive()
+        self.store_part(archive)
+        self.assertEqual(self.read_manifest(archive)["status"], "OPEN")
+
+        delivered = send_batch_json(
+            archive.batch_folder,
+            queue_dir=queue_dir,
+            remote_root=remote_root,
+        )
+
+        self.assertFalse(delivered)
+        self.assertEqual(list(queue_dir.rglob(TARGET_JSON_NAME)), [])
+        self.assertFalse(
+            (remote_root / archive.batch_id / TARGET_JSON_NAME).exists()
+        )
+
+    def test_scan_skips_open_batches_and_reads_zips(self):
+        """Обход архива публикует закрытые партии и не трогает открытые."""
+        queue_dir = Path(self.tmp.name) / "queue"
+        remote_root = Path(self.tmp.name) / "remote"
+        remote_root.mkdir()
+        open_archive = self.make_archive()
+        self.store_part(open_archive)
+        zipped_archive = PartArchive(
+            self.root, "batch_zipped", "Иванов Иван Иванович",
+            create_manifest=True, date_folder="2026-09-29",
+        )
+        self.store_part(zipped_archive)
+        zipped_archive.compress()
+        self.assertFalse(os.path.isdir(zipped_archive.batch_folder))
+
+        delivered = scan_and_send_all_batches(
+            self.root, queue_dir=queue_dir, remote_root=remote_root,
+        )
+
+        self.assertEqual(delivered, 1)
+        names = sorted(path.name for path in remote_root.iterdir())
+        self.assertEqual(names, ["batch_zipped"])
+        self.assertTrue(os.path.isfile(
+            os.path.join(open_archive.batch_folder, "batch.json"),
+        ))
+
+    def test_read_manifest_and_publishable_contract(self):
+        archive = self.make_archive()
+        self.store_part(archive)
+        self.assertEqual(
+            read_manifest(archive.batch_folder)["batch_id"], archive.batch_id,
+        )
+        self.assertTrue(is_publishable({"status": "CLOSED"}))
+        self.assertFalse(is_publishable({"status": "OPEN"}))
+        self.assertFalse(is_publishable(None))
+        self.assertIsNone(
+            read_manifest(Path(self.tmp.name) / "missing")
+        )
 
     def test_close_manifest_then_scan_delivers_closed_status(self):
         archive = self.make_archive()

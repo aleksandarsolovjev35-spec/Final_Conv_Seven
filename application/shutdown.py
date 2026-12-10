@@ -169,11 +169,16 @@ class ShutdownManager:
             print(f"[SHUTDOWN] Ошибка потока финализации архива: {exc}")
 
     def _finalize_archive(self, archive) -> None:
-        """Финализировать партию: CLOSED-манифест, отправка, сжатие.
+        """Финализировать партию: CLOSED-манифест, сжатие, отправка.
 
-        Отправка batch.json аналитику выполняется в том же worker-потоке,
-        что и сжатие: сетевой диск с зависшим SMB-таймаутом не может
-        снять детерминированность завершения -- весь блок ограничен
+        Порядок важен: ``batch.json`` уезжает аналитику только из готового
+        ZIP. Если сжатие сорвалось, партия остаётся ``OPEN`` и будет
+        продолжена, а публиковать её ``CLOSED``-манифест нельзя -- иначе
+        у аналитика оказалась бы закрытая партия, которой на линии нет.
+
+        Отправка выполняется в том же worker-потоке, что и сжатие:
+        сетевой диск с зависшим SMB-таймаутом не может снять
+        детерминированность завершения -- весь блок ограничен
         ``compress_timeout``, неотправленное остаётся в локальной очереди
         и уйдёт при следующем старте программы.
         """
@@ -181,18 +186,27 @@ class ShutdownManager:
             self._close_manifest(archive)
         except Exception as exc:
             print(f"[SHUTDOWN] Закрытие манифеста партии не удалось: {exc}")
+        zipped = self._safe_compress(archive)
+        if not zipped:
+            print(
+                "[SHUTDOWN] Партия не сжата: отправка аналитику отложена, "
+                "партия остаётся открытой"
+            )
+            return
         try:
-            self._send_batch_manifests(archive)
+            self._send_batch_manifests(archive, zipped)
         except Exception as exc:
             print(f"[SHUTDOWN] Отправка JSON аналитику не удалась: {exc}")
-        self._safe_compress(archive)
 
-    def _send_batch_manifests(self, archive) -> None:
+    def _send_batch_manifests(self, archive, zipped=None) -> None:
         # Дубли архива без root_folder (тестовые) отправку не запускают.
         root = getattr(archive, "root_folder", None)
         if root is None:
             return
-        self.batch_sender(root)
+        if zipped is None:
+            self.batch_sender(root)
+        else:
+            self.batch_sender(root, zipped_path=zipped)
 
     @staticmethod
     def _close_manifest(archive) -> None:
@@ -201,12 +215,14 @@ class ShutdownManager:
             close()
 
     @staticmethod
-    def _safe_compress(archive) -> None:
+    def _safe_compress(archive):
+        """Сжать партию и вернуть путь к ZIP (или ``None`` при сбое)."""
         try:
             print("[SHUTDOWN] Сжатие архива...")
-            archive.compress()
+            return archive.compress()
         except Exception as exc:
             print(f"[SHUTDOWN] Ошибка сжатия архива: {exc}")
+            return None
 
     def _release_cameras(self) -> None:
         phase_started = time.monotonic()

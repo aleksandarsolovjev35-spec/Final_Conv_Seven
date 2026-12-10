@@ -497,7 +497,14 @@ class PartArchive:
         return obj
 
     def close_batch(self, sender=None) -> str | None:
-        """Close the manifest, queue non-empty results, and ZIP the batch."""
+        """Сжать партию, затем отдать её ``batch.json`` аналитику.
+
+        Порядок фиксирован: ``CLOSED``-манифест -> ZIP -> отправка.
+        Отправка до сжатия недопустима: если ZIP записать не удалось,
+        партия остаётся ``OPEN`` и будет продолжена, а у аналитика уже
+        лежал бы ``CLOSED``-манифест с неполными данными. ``sender``
+        получает путь к готовому ZIP (или к папке, если сжатия не было).
+        """
         if self._buffers:
             raise RuntimeError("Дождитесь окончания обработки деталей")
         if not os.path.isdir(self.batch_folder):
@@ -507,12 +514,11 @@ class PartArchive:
             shutil.rmtree(self.batch_folder, ignore_errors=True)
             self.status = "CLOSED"
             return None
-        self.close_manifest()
-        if sender is not None:
-            sender(self.batch_folder)
         result = self.compress()
         if result:
             self.status = "CLOSED"
+            if sender is not None:
+                sender(result)
         return result
 
     def set_operator(self, operator: str) -> str:
