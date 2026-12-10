@@ -20,6 +20,8 @@ import contextlib
 import json
 import os
 import shutil
+import tempfile
+import threading
 import time
 import zipfile
 from datetime import datetime
@@ -67,6 +69,12 @@ class PartArchive:
         retained_parts: int | None = None,
         returned: bool = False,
     ):
+        # Один архив пишут два потока: цикл (finalize/prune) и UI
+        # (set_returned, оператор, статистика). RLock сериализует мутации
+        # состояния и записи batch.json/stats.json; реентрантность нужна,
+        # потому что внутренние методы вызывают друг друга.
+        self._lock = threading.RLock()
+
         self.root_folder = self._normalise_root(root_folder)
         self.date_folder = date_folder or datetime.now().strftime("%Y-%m-%d")
 
@@ -505,20 +513,23 @@ class PartArchive:
         лежал бы ``CLOSED``-манифест с неполными данными. ``sender``
         получает путь к готовому ZIP (или к папке, если сжатия не было).
         """
-        if self._buffers:
-            raise RuntimeError("Дождитесь окончания обработки деталей")
-        if not os.path.isdir(self.batch_folder):
-            self.status = "CLOSED"
-            return None
-        if self._batch_stats["total"] <= 0:
-            shutil.rmtree(self.batch_folder, ignore_errors=True)
-            self.status = "CLOSED"
-            return None
-        result = self.compress()
-        if result:
-            self.status = "CLOSED"
-            if sender is not None:
-                sender(result)
+        with self._lock:
+            if self._buffers:
+                raise RuntimeError("Дождитесь окончания обработки деталей")
+            if not os.path.isdir(self.batch_folder):
+                self.status = "CLOSED"
+                return None
+            if self._batch_stats["total"] <= 0:
+                shutil.rmtree(self.batch_folder, ignore_errors=True)
+                self.status = "CLOSED"
+                return None
+            result = self.compress()
+            if result:
+                self.status = "CLOSED"
+        if result and sender is not None:
+            # Отправка может ждать сетевой диск: лок уже отпущен, чтобы
+            # не блокировать поток цикла и опрос статуса в UI.
+            sender(result)
         return result
 
     def set_operator(self, operator: str) -> str:
@@ -528,10 +539,11 @@ class PartArchive:
                 "Оператора можно менять только до начала текущей партии"
             )
         cleaned = normalise_operator_fio(operator)
-        self.operator = cleaned
-        self.created_by = cleaned
-        if cleaned and cleaned not in self.operators:
-            self.operators.append(cleaned)
+        with self._lock:
+            self.operator = cleaned
+            self.created_by = cleaned
+            if cleaned and cleaned not in self.operators:
+                self.operators.append(cleaned)
         return cleaned
 
     def set_returned(self, returned: bool) -> bool:
@@ -542,9 +554,10 @@ class PartArchive:
         """
         if str(self.status or "OPEN").upper() != "OPEN":
             raise RuntimeError("Пометить можно только открытую партию")
-        self.returned = bool(returned)
-        self._save_batch_manifest(status="OPEN")
-        return self.returned
+        with self._lock:
+            self.returned = bool(returned)
+            self._save_batch_manifest(status="OPEN")
+            return self.returned
 
     def reconfigure(self, *, root_folder) -> dict:
         """Изменить папку до начала партии и применить её сразу."""
@@ -552,8 +565,9 @@ class PartArchive:
             raise RuntimeError(
                 "Папку архива можно менять только до начала партии"
             )
-        self.root_folder = self.validate_root(root_folder)["path"]
-        self.stats = self._load_stats()
+        with self._lock:
+            self.root_folder = self.validate_root(root_folder)["path"]
+            self.stats = self._load_stats()
         return self.get_settings()
 
     def get_settings(self, validate: bool = True) -> dict:
@@ -567,16 +581,19 @@ class PartArchive:
                     "writable": False,
                     "error": str(exc),
                 }
-        return {
-            "root_path": self.root_folder,
-            "batch_id": self.batch_id,
-            "batch_folder": self.batch_folder,
-            "operator": self.operator,
-            "batch_stats": dict(self._batch_stats),
-            "retained_parts": self.retained_parts,
-            "editable": self.can_reconfigure(),
-            "validation": validation,
-        }
+        # Снимок состояния под локом, проверка папки -- до него: запись
+        # пробного файла не должна останавливать поток цикла.
+        with self._lock:
+            return {
+                "root_path": self.root_folder,
+                "batch_id": self.batch_id,
+                "batch_folder": self.batch_folder,
+                "operator": self.operator,
+                "batch_stats": dict(self._batch_stats),
+                "retained_parts": self.retained_parts,
+                "editable": self.can_reconfigure(),
+                "validation": validation,
+            }
 
     # ---------- public API ----------
 
@@ -588,16 +605,19 @@ class PartArchive:
         raw_overlay_frames: dict | None = None,
     ):
         """Сохранить кадры стадии в буфер (JPEG-bytes)."""
-        buf = self._buffers.setdefault(part_id, {})
+        with self._lock:
+            buf = self._buffers.setdefault(part_id, {})
 
-        for role, frame in (raw_frames or {}).items():
-            buf.setdefault(role, {})["raw"] = self._encode_image(frame)
+            for role, frame in (raw_frames or {}).items():
+                buf.setdefault(role, {})["raw"] = self._encode_image(frame)
 
-        for role, frame in (annotated_frames or {}).items():
-            buf.setdefault(role, {})["debug"] = self._encode_image(frame)
+            for role, frame in (annotated_frames or {}).items():
+                buf.setdefault(role, {})["debug"] = self._encode_image(frame)
 
-        for role, frame in (raw_overlay_frames or {}).items():
-            buf.setdefault(role, {})["raw_overlay"] = self._encode_image(frame)
+            for role, frame in (raw_overlay_frames or {}).items():
+                buf.setdefault(role, {})["raw_overlay"] = (
+                    self._encode_image(frame)
+                )
 
     def finalize(
         self,
@@ -609,6 +629,20 @@ class PartArchive:
         extra: dict | None = None,
     ) -> str | None:
         """Записать кадры детали и добавить полные метаданные в batch.json."""
+        with self._lock:
+            return self._finalize_locked(
+                part_id, category, decision, defects, step, extra,
+            )
+
+    def _finalize_locked(
+        self,
+        part_id: int,
+        category: str,
+        decision: str,
+        defects: list,
+        step: int,
+        extra: dict | None = None,
+    ) -> str | None:
         requested_category = str(category or "").upper()
         stored_category = self.normalise_category(requested_category)
         folder_name = f"part_{part_id:04d}"
@@ -697,6 +731,10 @@ class PartArchive:
 
         Возвращает список ID корпусов, для которых удалены изображения.
         """
+        with self._lock:
+            return self._prune_retained_parts_locked()
+
+    def _prune_retained_parts_locked(self) -> list[int]:
         ordered = sorted(
             self._archived, key=lambda item: int(item["part_id"]),
         )
@@ -770,7 +808,8 @@ class PartArchive:
                 meta_path.unlink()
 
     def get_part_info(self, part_id: int) -> dict | None:
-        return self._parts_by_id.get(part_id)
+        with self._lock:
+            return self._parts_by_id.get(part_id)
 
     def get_part_images(self, part_id: int) -> dict:
         info = self.get_part_info(part_id)
@@ -796,20 +835,21 @@ class PartArchive:
 
     def operator_stats(self) -> list:
         """Вклад каждого оператора в текущую партию (по записям деталей)."""
-        known = tuple(self.operators)
-        if self.created_by:
-            known += (self.created_by,)
-        cache_key = (
-            self._batch_parts_revision,
-            known,
-            self.created_by,
-        )
-        if cache_key != self._operator_stats_cache_key:
-            self._operator_stats_cache = self.operator_breakdown(
-                self._batch_parts, known, self.created_by,
+        with self._lock:
+            known = tuple(self.operators)
+            if self.created_by:
+                known += (self.created_by,)
+            cache_key = (
+                self._batch_parts_revision,
+                known,
+                self.created_by,
             )
-            self._operator_stats_cache_key = cache_key
-        return [dict(entry) for entry in self._operator_stats_cache or []]
+            if cache_key != self._operator_stats_cache_key:
+                self._operator_stats_cache = self.operator_breakdown(
+                    self._batch_parts, known, self.created_by,
+                )
+                self._operator_stats_cache_key = cache_key
+            return [dict(entry) for entry in self._operator_stats_cache or []]
 
     def _load_stats(self) -> dict:
         stats = {"total": 0, "good": 0, "bad": 0, "cleanup": 0}
@@ -828,11 +868,16 @@ class PartArchive:
         return stats
 
     def _save_stats(self):
-        self._write_json(
-            os.path.join(self.root_folder, self.STATS_FILE), self.stats,
-        )
+        with self._lock:
+            self._write_json(
+                os.path.join(self.root_folder, self.STATS_FILE), self.stats,
+            )
 
     def _save_batch_manifest(self, status: str = "OPEN"):
+        with self._lock:
+            self._save_batch_manifest_locked(status)
+
+    def _save_batch_manifest_locked(self, status: str = "OPEN"):
         os.makedirs(self.batch_folder, exist_ok=True)
         manifest = {
             "schema_version": self.SCHEMA_VERSION,
@@ -886,6 +931,10 @@ class PartArchive:
         Исходная папка остаётся нетронутой до успешной установки ZIP, поэтому
         сбой упаковки не удаляет кадры открытой партии.
         """
+        with self._lock:
+            return self._compress_locked()
+
+    def _compress_locked(self) -> str | None:
         batch_folder = self.batch_folder
         if not os.path.isdir(batch_folder):
             return None
@@ -947,10 +996,25 @@ class PartArchive:
         return encoded.tobytes()
 
     @staticmethod
-    def _save_image(content: bytes, path: str):
-        temp_path = path + ".tmp"
+    def _temp_path(path: str) -> str:
+        """Уникальное имя временного файла рядом с целевым.
+
+        Общее ``<файл>.tmp`` не годится: два потока (цикл и UI) писали бы
+        один и тот же временный файл, и ``os.replace`` падал бы с
+        FileNotFoundError, а читатель мог увидеть чужую половину записи.
+        """
+        directory, name = os.path.split(path)
+        handle, temp_path = tempfile.mkstemp(
+            prefix=name + ".", suffix=".tmp", dir=directory or ".",
+        )
+        os.close(handle)
+        return temp_path
+
+    @classmethod
+    def _save_image(cls, content: bytes, path: str):
+        temp_path = cls._temp_path(path)
         try:
-            with open(temp_path, "xb") as stream:
+            with open(temp_path, "wb") as stream:
                 stream.write(content)
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -961,14 +1025,19 @@ class PartArchive:
                     os.remove(temp_path)
             raise
 
-    @staticmethod
-    def _write_json(path: str, payload):
-        temp_path = path + ".tmp"
-        with open(temp_path, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, indent=2, ensure_ascii=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp_path, path)
+    @classmethod
+    def _write_json(cls, path: str, payload):
+        temp_path = cls._temp_path(path)
+        try:
+            with open(temp_path, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, indent=2, ensure_ascii=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_path, path)
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.remove(temp_path)
+            raise
 
     @staticmethod
     def validate_batch_id(name: str) -> str:

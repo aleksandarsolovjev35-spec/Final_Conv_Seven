@@ -7,9 +7,12 @@ numpy-массивами. Проверяется полный путь дета�
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 import zipfile
 from pathlib import Path
@@ -644,6 +647,123 @@ def zipfile_has(zip_path, member):
 def zipfile_members(zip_path):
     with zipfile.ZipFile(zip_path) as archive:
         return archive.namelist()
+
+
+class PartArchiveConcurrencyTest(unittest.TestCase):
+    """Архив пишут два потока: цикл (finalize) и UI (set_returned и др.)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.archive = PartArchive(
+            root_folder=self._tmp.name,
+            batch_id="Threaded",
+            operator="Иванов Иван Иванович",
+            create_manifest=True,
+            date_folder="2026-12-10",
+        )
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _run_threads(self, *workers):
+        errors = []
+
+        def wrap(worker):
+            def run():
+                try:
+                    worker()
+                except Exception as exc:  # noqa: BLE001 - собираем всё
+                    errors.append(exc)
+            return run
+
+        threads = [
+            threading.Thread(target=wrap(worker)) for worker in workers
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return errors
+
+    def test_concurrent_finalize_and_ui_writes_do_not_race(self):
+        stop = threading.Event()
+
+        def cycle():
+            for part_id in range(1, 121):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.archive.finalize(
+                        part_id, "GOOD", "accepted", [], 1,
+                    )
+            stop.set()
+
+        def ui():
+            while not stop.is_set():
+                self.archive.set_returned(True)
+                self.archive.set_returned(False)
+                self.archive.operator_stats()
+                self.archive.get_settings(validate=False)
+
+        errors = self._run_threads(cycle, ui, ui)
+
+        self.assertEqual(errors, [])
+        manifest = self._read_manifest()
+        self.assertEqual(manifest["counts"]["total"], 120)
+        self.assertEqual(len(manifest["parts"]), 120)
+        self.assertEqual(
+            self.archive.get_settings(validate=False)["batch_stats"]["total"],
+            120,
+        )
+        self.assertEqual(list(Path(self.archive.batch_folder).rglob("*.tmp")), [])
+
+    def test_manifest_stays_readable_while_parts_are_appended(self):
+        """Читатель никогда не видит полусостояние: файл подменяется атомарно."""
+        stop = threading.Event()
+        seen = []
+
+        def cycle():
+            for part_id in range(1, 81):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.archive.finalize(
+                        part_id, "GOOD", "accepted", [], 1,
+                    )
+            stop.set()
+
+        def reader():
+            while not stop.is_set():
+                manifest = self._read_manifest()
+                self.assertIn(manifest["status"], ("OPEN", "CLOSED"))
+                self.assertEqual(
+                    len(manifest["parts"]), manifest["counts"]["total"],
+                )
+                seen.append(manifest["counts"]["total"])
+
+        errors = self._run_threads(cycle, reader)
+        self.assertEqual(errors, [])
+        self.assertGreater(len(seen), 1)
+
+    def test_close_batch_delivers_outside_the_state_lock(self):
+        """Отправка (сетевой диск) не держит лок, пока идёт закрытие."""
+        self.archive.finalize(1, "GOOD", "accepted", [], 1)
+        observed = []
+        archive = self.archive
+
+        def sender(_path):
+            # Лок должен быть свободен: из другого потока читается статус.
+            def probe():
+                archive.get_settings(validate=False)
+                archive.operator_stats()
+            errors = self._run_threads(probe)
+            observed.append(errors)
+
+        result = archive.close_batch(sender=sender)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(observed, [[]])
+
+    def _read_manifest(self):
+        path = os.path.join(self.archive.batch_folder, "batch.json")
+        with open(path, encoding="utf-8") as stream:
+            return json.load(stream)
 
 
 if __name__ == "__main__":
