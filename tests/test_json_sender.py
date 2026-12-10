@@ -20,8 +20,11 @@ from inspection.part_archive import PartArchive
 from json_sender import (
     TARGET_JSON_NAME,
     _default_local_queue_dir,
+    batch_identity,
     is_publishable,
+    queue_slot_for,
     read_manifest,
+    remove_from_local_queue,
     copy_json_to_local_queue,
     is_remote_available,
     scan_and_send_all_batches,
@@ -78,7 +81,10 @@ class JsonSenderTest(unittest.TestCase):
         path = self.queue_dir / name / TARGET_JSON_NAME
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            json.dumps(payload or {"batch_id": name}), encoding="utf-8"
+            json.dumps(
+                payload or {"batch_id": name, "status": "CLOSED"}
+            ),
+            encoding="utf-8",
         )
         return path
 
@@ -103,13 +109,11 @@ class JsonSenderTest(unittest.TestCase):
         )
 
         self.assertTrue(delivered)
-        local = self.queue_dir / "batch_one" / TARGET_JSON_NAME
         remote = self.remote_root / "batch_one" / TARGET_JSON_NAME
-        self.assertTrue(local.exists())
-        self.assertEqual(
-            self.read_json(remote), self.read_json(local),
-        )
         self.assertEqual(self.read_json(remote)["batch_id"], "batch_one")
+        # Доставленный манифест уходит из очереди: она хранит только
+        # недоставленное.
+        self.assertEqual(list(self.queue_dir.rglob(TARGET_JSON_NAME)), [])
 
     def test_send_batch_json_queues_when_remote_offline(self):
         batch_dir = self.make_batch("batch_offline")
@@ -182,6 +186,7 @@ class JsonSenderTest(unittest.TestCase):
             delivered = sync_local_queue(remote_root=self.remote_root)
 
         self.assertEqual(delivered, 1)
+        # Legacy-каталог только читается: его файлы не удаляются.
         self.assertTrue(legacy_file.exists())
         self.assertEqual(
             self.read_json(self.remote_root / "old_batch" / TARGET_JSON_NAME)["batch_id"],
@@ -227,6 +232,11 @@ class JsonSenderTest(unittest.TestCase):
         self.assertFalse(self.queue_dir.exists())
 
     def test_sync_local_queue_is_idempotent(self):
+        """Доставленное удаляется: повторная догрузка ничего не шлёт.
+
+        Иначе разобранная аналитиком партия «воскресала» бы на шаре при
+        каждом старте программы.
+        """
         self.queued("batch_a", {"batch_id": "batch_a", "status": "CLOSED"})
         self.remote_root.mkdir()
 
@@ -237,10 +247,123 @@ class JsonSenderTest(unittest.TestCase):
             queue_dir=self.queue_dir, remote_root=self.remote_root,
         )
 
-        self.assertEqual((first, second), (1, 1))
+        self.assertEqual((first, second), (1, 0))
+        self.assertEqual(list(self.queue_dir.rglob(TARGET_JSON_NAME)), [])
         remote = self.remote_root / "batch_a" / TARGET_JSON_NAME
         self.assertEqual(self.read_json(remote)["status"], "CLOSED")
+
+        # Даже если аналитик удалил свою копию, она не появится снова.
+        remote.unlink()
+        third = sync_local_queue(
+            queue_dir=self.queue_dir, remote_root=self.remote_root,
+        )
+        self.assertEqual(third, 0)
+        self.assertFalse(remote.exists())
         self.assertEqual(list(self.remote_root.rglob("*.tmp")), [])
+
+    def test_delivered_batch_leaves_the_queue_and_is_not_resurrected(self):
+        """Очередь -- список недоставленного, а не история.
+
+        Иначе каждая разобранная аналитиком партия появлялась бы на шаре
+        заново при следующем старте программы.
+        """
+        batch_dir = self.make_batch("batch_gone")
+        self.remote_root.mkdir()
+
+        self.assertTrue(send_batch_json(
+            batch_dir, queue_dir=self.queue_dir, remote_root=self.remote_root,
+        ))
+        self.assertEqual(list(self.queue_dir.rglob(TARGET_JSON_NAME)), [])
+
+        # Аналитик удалил свою копию -- она не возвращается.
+        (self.remote_root / "batch_gone" / TARGET_JSON_NAME).unlink()
+        self.assertEqual(sync_local_queue(
+            queue_dir=self.queue_dir, remote_root=self.remote_root,
+        ), 0)
+        self.assertFalse(
+            (self.remote_root / "batch_gone" / TARGET_JSON_NAME).exists()
+        )
+
+    def test_same_batch_id_from_two_archive_roots_is_not_overwritten(self):
+        """ID уникален только внутри корня: чужая партия не затирается."""
+        first = PartArchive(
+            self.archive_root / "line_a", "0001_2026_12_10",
+            "Первый Оператор", create_manifest=True,
+            date_folder="2026-12-10",
+        )
+        first.finalize(1, "GOOD", "accepted", [], 1)
+        second = PartArchive(
+            self.archive_root / "line_b", "0001_2026_12_10",
+            "Второй Оператор", create_manifest=True,
+            date_folder="2026-12-10",
+        )
+        second.finalize(1, "BAD", "rejected", [], 1)
+        self.remote_root.mkdir()
+
+        for batch in (first, second):
+            with mock.patch("builtins.print"):
+                batch.close_batch(sender=lambda path, b=batch: send_batch_json(
+                    path,
+                    queue_dir=self.queue_dir,
+                    remote_root=self.remote_root,
+                ))
+
+        delivered = sorted(
+            self.read_json(path)["operator"]
+            for path in self.remote_root.rglob(TARGET_JSON_NAME)
+        )
+        self.assertEqual(delivered, ["Второй Оператор", "Первый Оператор"])
+        names = sorted(path.name for path in self.remote_root.iterdir())
+        self.assertEqual(names, ["0001_2026_12_10", "0001_2026_12_10~2"])
+
+    def test_queue_slot_reuses_own_slot_and_keeps_foreign_one(self):
+        own = self.archive_root / "line_a" / "2026-12-10" / "0001_2026_12_10"
+        own.mkdir(parents=True)
+        (own / TARGET_JSON_NAME).write_text(json.dumps({
+            "batch_id": "0001_2026_12_10", "status": "CLOSED",
+            "root_path": str(self.archive_root / "line_a"),
+        }), encoding="utf-8")
+
+        # Своя партия -- тот же слот, без суффикса.
+        same = queue_slot_for(own, self.queue_dir)
+        self.assertEqual(
+            same.parent.name, "0001_2026_12_10",
+        )
+        # Чужая партия с тем же ID получает отдельный слот.
+        foreign_manifest = {
+            "batch_id": "0001_2026_12_10", "status": "CLOSED",
+            "root_path": str(self.archive_root / "line_b"),
+        }
+        self.queue_dir.mkdir(parents=True, exist_ok=True)
+        (self.queue_dir / "0001_2026_12_10").mkdir()
+        (self.queue_dir / "0001_2026_12_10" / TARGET_JSON_NAME).write_text(
+            json.dumps(foreign_manifest), encoding="utf-8",
+        )
+        slot = queue_slot_for(own, self.queue_dir, manifest={
+            "batch_id": "0001_2026_12_10", "status": "CLOSED",
+            "root_path": str(self.archive_root / "line_a"),
+        })
+        self.assertEqual(slot.parent.name, "0001_2026_12_10~2")
+
+    def test_batch_identity_separates_archives_and_is_case_insensitive(self):
+        left = batch_identity({
+            "batch_id": "0001_2026_12_10", "root_path": "C:/Archive",
+        })
+        right = batch_identity({
+            "batch_id": "0001_2026_12_10", "root_path": "c:/archive",
+        })
+        other = batch_identity({
+            "batch_id": "0001_2026_12_10", "root_path": "D:/Archive",
+        })
+        self.assertEqual(left, right)
+        self.assertNotEqual(left, other)
+        self.assertEqual(batch_identity(None), "")
+
+    def test_remove_from_local_queue_is_safe_when_missing(self):
+        self.assertFalse(self.queue_dir.exists())
+        self.assertTrue(
+            remove_from_local_queue(self.queue_dir / "gone" / TARGET_JSON_NAME)
+        )
 
     def test_send_json_to_analytics_overwrites_stale_remote_file(self):
         queued_path = self.queued("batch_a", {"batch_id": "batch_a", "v": 2})
@@ -290,9 +413,8 @@ class JsonSenderTest(unittest.TestCase):
             remote = self.remote_root / name / TARGET_JSON_NAME
             self.assertEqual(self.read_json(remote)["batch_id"], name)
         self.assertFalse((self.remote_root / "batch_002").exists())
-        self.assertTrue(
-            (self.queue_dir / "batch_001" / TARGET_JSON_NAME).exists()
-        )
+        # Доставленное уходит из очереди: она хранит только недоставленное.
+        self.assertEqual(list(self.queue_dir.rglob(TARGET_JSON_NAME)), [])
 
     def test_scan_and_send_all_batches_without_remote(self):
         self.make_batch("batch_001")

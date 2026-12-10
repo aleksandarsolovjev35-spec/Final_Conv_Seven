@@ -151,17 +151,21 @@ def copy_json_to_local_queue(
 ) -> Path | None:
     """Копирует ``batch.json`` закрытой партии в локальную очередь.
 
-    В очереди создаётся папка с именем партии; копия пишется атомарно
-    и с перезаписью, поэтому очередь всегда держит свежую версию
-    манифеста. Незакрытая партия (``OPEN``) в очередь не попадает: она
-    ещё изменится, а аналитик не должен получать по ней ``CLOSED``.
+    В очереди создаётся папка с именем партии. Копия пишется атомарно,
+    а имя выбирается так, чтобы не затереть чужую партию с тем же
+    ``batch_id``: ID уникален только внутри корня архива, поэтому две
+    линии за одну дату могут дать одинаковое имя. Свою же партию
+    (тот же корень архива) очередь обновляет на месте, чужая получает
+    суффикс.
+
+    Незакрытая партия (``OPEN``) в очередь не попадает: она ещё
+    изменится, а аналитик не должен получать по ней ``CLOSED``.
     Возвращает путь к копии или ``None``, если копировать нечего.
     """
     batch_dir = batch_dir_of(batch_dir)
-    batch_name = batch_dir.name
     json_path = Path(json_path)
     if manifest is None:
-        manifest = read_manifest(Path(batch_dir))
+        manifest = read_manifest(batch_dir)
         if manifest is None:
             try:
                 with json_path.open(encoding="utf-8") as stream:
@@ -170,17 +174,110 @@ def copy_json_to_local_queue(
                 manifest = None
     if not is_publishable(manifest):
         print(
-            f"[JSON] Партия не закрыта, в очередь не ставим: {batch_name}"
+            "[JSON] Партия не закрыта, в очередь не ставим: "
+            f"{batch_dir.name}"
         )
         return None
     try:
-        local_json_path = Path(queue_dir) / batch_name / TARGET_JSON_NAME
+        local_json_path = queue_slot_for(
+            batch_dir, queue_dir, manifest=manifest,
+        )
         _atomic_copy(json_path, local_json_path)
         print(f"[JSON] Сохранено в локальную очередь: {local_json_path}")
         return local_json_path
     except Exception as exc:
         print(f"[JSON] Ошибка копирования в локальную очередь: {exc}")
         return None
+
+
+def batch_identity(manifest) -> str:
+    """Устойчивая идентичность партии: корень архива + ID.
+
+    ``batch_id`` уникален только внутри своего корня, поэтому двух
+    одинаковых ID из разных архивов достаточно, чтобы различать партии
+    в общей очереди и на сетевом диске.
+    """
+    if not isinstance(manifest, dict):
+        return ""
+    root = str(manifest.get("root_path") or "").strip()
+    batch_id = str(manifest.get("batch_id") or "").strip()
+    if not batch_id:
+        return ""
+    if not root:
+        return batch_id
+    normalised = root.replace("\\", "/").rstrip("/")
+    if len(normalised) >= 2 and normalised[1] == ":":
+        normalised = normalised.lower()
+    return f"{normalised}|{batch_id}"
+
+
+def _published_identity(directory) -> str:
+    """Идентичность партии, уже лежащей в очереди/на шаре, или ``""``."""
+    manifest = read_manifest(Path(directory))
+    return batch_identity(manifest)
+
+
+def queue_slot_for(
+    batch_dir,
+    queue_dir: Path | str,
+    *,
+    manifest=None,
+) -> Path:
+    """Папка очереди для партии: своя обновляется, чужая не затирается.
+
+    Basename папки партии в архиве -- ``<batch_id>``. Если такой слот в
+    очереди уже занят другой партией (другой ``root_path`` при том же
+    ID), добавляется суффикс, чтобы обе партии дошли до аналитика.
+    """
+    batch_dir = batch_dir_of(batch_dir)
+    if manifest is None:
+        manifest = read_manifest(batch_dir)
+    slot_name = batch_dir.name
+    identity = batch_identity(manifest)
+    root = Path(queue_dir)
+    candidate = root / slot_name
+    if not read_manifest(candidate):
+        return candidate / TARGET_JSON_NAME
+    if not identity or _published_identity(candidate) == identity:
+        # Свой слот (или манифест без идентичности): обновляем на месте.
+        return candidate / TARGET_JSON_NAME
+    index = 2
+    while True:
+        candidate = root / f"{slot_name}~{index}"
+        if (
+            not read_manifest(candidate)
+            or _published_identity(candidate) == identity
+        ):
+            return candidate / TARGET_JSON_NAME
+        index += 1
+
+
+def _remote_slot_for(
+    queue_json_path: Path,
+    remote_root: Path | str,
+) -> Path:
+    """Папка партии на ПК аналитика: чужой ``batch_id`` не перезаписываем."""
+    queue_json_path = Path(queue_json_path)
+    slot_name = queue_json_path.parent.name
+    remote_root = Path(remote_root)
+    local_manifest = read_manifest(queue_json_path.parent)
+    local_identity = batch_identity(local_manifest)
+    candidate = remote_root / slot_name
+    if not read_manifest(candidate):
+        return candidate / TARGET_JSON_NAME
+    if (
+        not local_identity
+        or _published_identity(candidate) == local_identity
+    ):
+        return candidate / TARGET_JSON_NAME
+    index = 2
+    while True:
+        candidate = remote_root / f"{slot_name}~{index}"
+        if not read_manifest(candidate):
+            return candidate / TARGET_JSON_NAME
+        if _published_identity(candidate) == local_identity:
+            return candidate / TARGET_JSON_NAME
+        index += 1
 
 
 def send_json_to_analytics(
@@ -198,9 +295,7 @@ def send_json_to_analytics(
         print("[JSON] ПК аналитики недоступен; файл останется в очереди")
         return False
     try:
-        remote_json_path = (
-            Path(remote_root) / local_json_path.parent.name / TARGET_JSON_NAME
-        )
+        remote_json_path = _remote_slot_for(local_json_path, remote_root)
         _atomic_copy(local_json_path, remote_json_path)
         print(f"[JSON] Отправлено на ПК аналитика: {remote_json_path}")
         return True
@@ -222,8 +317,9 @@ def send_batch_json(
     публикуется. Поэтому незакрытая партия не отправляется, а после
     сжатия манифест читается прямо из ``<партия>.zip``.
 
-    Возвращает ``True`` только если файл добрался до ПК аналитика; при
-    сбое копия остаётся в локальной очереди и уйдёт при следующем старте
+    Возвращает ``True`` только если файл добрался до ПК аналитика. После
+    подтверждённой доставки копия убирается из очереди (она хранит только
+    недоставленное); при сбое копия остаётся и уйдёт при следующем старте
     программы.
     """
     batch_dir = batch_dir_of(batch_dir)
@@ -252,7 +348,11 @@ def send_batch_json(
         )
     if local_json_path is None:
         return False
-    return send_json_to_analytics(local_json_path, remote_root)
+    delivered = send_json_to_analytics(local_json_path, remote_root)
+    if delivered:
+        # Очередь хранит только недоставленное.
+        remove_from_local_queue(local_json_path)
+    return delivered
 
 
 def _queue_manifest_from_zip(
@@ -272,7 +372,9 @@ def _queue_manifest_from_zip(
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
         print(f"[JSON] Не удалось прочитать {zip_path}: {exc}")
         return None
-    local_json_path = Path(queue_dir) / batch_dir.name / TARGET_JSON_NAME
+    local_json_path = queue_slot_for(
+        batch_dir, queue_dir, manifest=manifest,
+    )
     try:
         _atomic_write_bytes(content, local_json_path)
     except Exception as exc:
@@ -280,6 +382,31 @@ def _queue_manifest_from_zip(
         return None
     print(f"[JSON] Сохранено в локальную очередь: {local_json_path}")
     return local_json_path
+
+
+def remove_from_local_queue(local_json_path) -> bool:
+    """Убрать доставленный манифест из локальной очереди.
+
+    Очередь -- это список недоставленного. Если оставить в ней файл
+    после успешной отправки, при каждом старте программы он снова
+    уезжал бы на ПК аналитика: разобранную партию аналитик удаляет у
+    себя, а она «воскресала» бы снова и снова.
+    """
+    local_json_path = Path(local_json_path)
+    folder = local_json_path.parent
+    try:
+        if local_json_path.exists():
+            local_json_path.unlink()
+    except OSError as exc:
+        print(f"[JSON] Не удалось очистить очередь: {exc}")
+        return False
+    try:
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+    except OSError:
+        # Каталог не пуст или занят -- не ошибка доставки.
+        pass
+    return True
 
 
 def _local_queue_dirs(queue_dir: Path | str | None = None) -> list[Path]:
@@ -310,6 +437,7 @@ def sync_local_queue(
     # Queue migration can leave the same batch ID in both the current and
     # legacy roots. Since delivery overwrites the analytics copy, the current
     # queue must win instead of an older legacy file sorted later by path.
+    primary = Path(queue_dir) if queue_dir is not None else LOCAL_QUEUE_DIR
     json_files = []
     seen_batch_ids = set()
     for directory in queue_dirs:
@@ -320,7 +448,7 @@ def sync_local_queue(
             if batch_id in seen_batch_ids:
                 continue
             seen_batch_ids.add(batch_id)
-            json_files.append(json_file)
+            json_files.append((json_file, Path(directory) == primary))
     if not json_files:
         return 0
     if not is_remote_available(remote_root):
@@ -328,9 +456,13 @@ def sync_local_queue(
         return 0
     print(f"[JSON] Догрузка очереди: файлов {len(json_files)}")
     delivered = 0
-    for json_file in json_files:
-        if send_json_to_analytics(json_file, remote_root):
-            delivered += 1
+    for json_file, is_primary in json_files:
+        if not send_json_to_analytics(json_file, remote_root):
+            continue
+        delivered += 1
+        if is_primary:
+            # Legacy-каталог только читается: его файлы не удаляем.
+            remove_from_local_queue(json_file)
     return delivered
 
 
