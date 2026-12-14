@@ -1,11 +1,12 @@
 """Standalone, hardware-free simulator for the Conveyor Seven UI.
 
 Run from the repository root:
-    python ui_simulation.py --host 0.0.0.0 --port 8000
+    python ui_simulation.py --window
 
 It serves the same FastAPI UI as production but never opens cameras, serial
-ports, models, or pywebview. Use the UI buttons to start, pause, resume and
-stop the simulated conveyor.
+ports, or models. With --window it opens a native desktop window (pywebview)
+instead of a browser tab. Use the UI buttons to start, pause, resume and stop
+the simulated conveyor.
 """
 from __future__ import annotations
 
@@ -952,8 +953,13 @@ def demo_frames(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Hardware-free Conveyor Seven UI simulator")
-    parser.add_argument("--host", default="0.0.0.0", help="Bind host (0.0.0.0 for Arena preview)")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host (use 0.0.0.0 for LAN/Arena preview)")
     parser.add_argument("--port", default=8000, type=int)
+    parser.add_argument(
+        "--window",
+        action="store_true",
+        help="Open a native desktop window (pywebview) instead of a browser tab",
+    )
     args = parser.parse_args()
 
     server = UIServer()
@@ -995,13 +1001,51 @@ def main() -> None:
     server.boot_complete()
     simulation.thread.start()
     server.start_server(host=args.host, port=args.port)
-    print(f"[SIMULATION] Open http://{args.host}:{args.port}; press ПУСК to begin")
+
+    browse_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+    url = f"http://{browse_host}:{args.port}/"
+    print(f"[SIMULATION] UI: {url}")
+
+    if args.window:
+        try:
+            import webview
+        except ImportError as exc:
+            simulation.close()
+            server.stop_server()
+            raise SystemExit(
+                "Не найден pywebview. Установите зависимости "
+                "(pip install -r requirements.txt) или запустите без --window."
+            ) from exc
+
+        window = webview.create_window(
+            title="Final Conv Seven — Симулятор",
+            url=url,
+            fullscreen=False,
+            width=1600,
+            height=900,
+            background_color="#0b0f13",
+        )
+
+        def on_window_closed():
+            simulation.close()
+
+        window.events.closed += on_window_closed
+        print("[SIMULATION] Открыто отдельное окно. Закройте окно для выхода.")
+        try:
+            webview.start()
+        finally:
+            simulation.close()
+            server.stop_server()
+        return
+
+    print(f"[SIMULATION] Откройте в браузере: {url} (ПУСК — начать, Ctrl+C — выход)")
 
     stopping = threading.Event()
 
     def stop_signal(*_args):
         stopping.set()
         simulation.close()
+
     signal.signal(signal.SIGINT, stop_signal)
     signal.signal(signal.SIGTERM, stop_signal)
     try:
