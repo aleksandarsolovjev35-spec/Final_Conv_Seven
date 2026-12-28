@@ -3,7 +3,7 @@ import numpy as np
 
 from vision.overlay.renderers.primitives import (
     COLOR_FAIL,
-    COLOR_OK,
+    COLOR_PASS,
     LINE_THIN,
 )
 
@@ -16,5 +16,5 @@ class TopRingSnakeRenderer:
             return
         pts = np.asarray(raw_quad, dtype=np.int32).reshape(-1, 1, 2)
         triggered = bool(drawing.get("triggered", False))
-        color = COLOR_FAIL if triggered else COLOR_OK
+        color = COLOR_FAIL if triggered else COLOR_PASS
         cv2.polylines(img, [pts], True, color, LINE_THIN, lineType=cv2.LINE_AA)
