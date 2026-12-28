@@ -115,7 +115,15 @@
         "top_glass_platform_min_confidence": 0.3,
         "top_glass_case_min_confidence": 0.3,
         "top_glass_case_central_min_confidence": 0.3,
-        "top_glass_pin_min_confidence": 0.3
+        "top_glass_pin_min_confidence": 0.3,
+        "top_ring_snake_case_min_confidence": 0.3,
+        "top_ring_snake_case_central_min_confidence": 0.3,
+        "top_ring_snake_rim_depth_px": 34,
+        "top_ring_snake_margin_outer_px": 6,
+        "top_ring_snake_margin_inner_px": 5,
+        "top_ring_snake_corner_trim_ratio": 0.08,
+        "top_ring_snake_p95_dy_threshold": 68.0,
+        "top_ring_snake_p95_groove_threshold": 5.8
     },
 
     "disabled_rules": []
