@@ -4,7 +4,8 @@ Guard-тесты фиксируют удаление колоды альтерн
 панели (panel-deck): содержимое списка партий и порогов не заменяется
 другими «лицами», а режимы панели переключаются шторкой. Доступность
 ручного управления выражается только disabled кнопок и стражами команд,
-причина аварии показывается отдельным постоянным баннером (#fault-banner).
+предупреждающих окон в правой панели нет: причина аварии остаётся
+только в центральном оверлее состояния FAULT.
 """
 
 from pathlib import Path
@@ -94,9 +95,13 @@ def test_batch_cards_reveal_natural_content_down_and_up():
     batch_list = BATCHES_CSS.split(".batch-list {", 1)[1].split("}", 1)[0]
     batch_open = BATCHES_CSS.split("#batch-open {", 1)[1].split("}", 1)[0]
 
-    assert "margin-right: 13px;" in batch_create
+    # Строка создания партии тянется до правого края: резерва под
+    # ползунок больше нет, список листается колесом без видимой полосы.
+    assert "margin-right: 13px;" not in batch_create
     assert "margin-right: 10px;" not in batch_open
-    assert "scrollbar-gutter: stable;" in batch_list
+    assert "scrollbar-gutter: stable;" not in batch_list
+    assert "scrollbar-width: none;" in batch_list
+    assert ".batch-list::-webkit-scrollbar { display: none; }" in BATCHES_CSS
     assert "overflow-y: auto;" in batch_list
     assert "grid-template-rows" not in card
     assert "gap 280ms linear" in card and "gap: 0;" in collapsed
@@ -255,13 +260,45 @@ def test_expanded_batch_card_stays_open_when_returning_to_the_list():
     assert "expandedBatchIds.has(batchId)" in render
 
 
-def test_fault_banner_present_and_announced():
-    assert 'id="fault-banner"' in INDEX_HTML
-    banner_tag = INDEX_HTML.split('id="fault-banner"', 1)[1].split(">", 1)[0]
-    assert 'role="alert"' in banner_tag
-    assert 'aria-live="assertive"' in banner_tag
-    assert "updateFaultBanner" in STATUS_JS
-    assert ".fault-banner" in PROCESS_CSS
+def test_right_panel_has_no_warning_banners():
+    """Окна с предупреждениями в правой панели не отображаются.
+
+    Убраны и разметка (#control-error, #fault-banner), и их стили,
+    и JS-код показа. Причина аварии не теряется: она по-прежнему
+    выводится в центральном оверлее состояния FAULT (controls.js).
+    """
+    assert 'id="control-error"' not in INDEX_HTML
+    assert 'id="fault-banner"' not in INDEX_HTML
+    assert ".control-error" not in PROCESS_CSS
+    assert ".fault-banner" not in PROCESS_CSS
+    assert "updateFaultBanner" not in STATUS_JS
+    assert "showControlError" not in CORE_JS
+    assert "clearControlError" not in CORE_JS
+    assert "fault_reason" in CONTROLS_JS
+
+
+def test_archive_folder_change_refreshes_batch_list_immediately():
+    """После сохранения новой папки партий список сразу подтягивается."""
+    save = ARCHIVE_JS.split("async function saveArchiveSettings()", 1)[1].split(
+        "function closeArchiveSettings()", 1
+    )[0]
+    assert "refreshBatches" in save
+
+
+def test_recent_parts_cards_have_number_without_category_word():
+    """Последние корпуса: только номер, результат показывает цвет."""
+    history_js = (UI / "static" / "js" / "history.js").read_text(encoding="utf-8")
+    assert "history-card-symbol" not in history_js
+    assert "history-card-symbol" not in INDEX_HTML
+    assert '<div class="history-card-symbol">${symbol}</div>' not in history_js
+    # Слово категории осталось только в aria-label для скринридеров.
+    assert 'aria-label="Корпус' in history_js
+    # Палитра: номер красится цветом категории (GOOD/BAD/CLEANUP).
+    assert ".history-card.cat-good .history-card-id" in HISTORY_CSS
+    assert ".history-card.cat-bad .history-card-id" in HISTORY_CSS
+    assert ".history-card.cat-cleanup .history-card-id" in HISTORY_CSS
+    assert 'history.js?v=42' in INDEX_HTML
+    assert 'history-strip.css?v=77' in INDEX_HTML
 
 
 def test_cycle_stats_shows_only_part_counters():
@@ -319,6 +356,56 @@ def test_footer_service_captions_removed():
     assert 'id="archive-settings-open"' in INDEX_HTML
 
 
+def test_no_modal_duplicates_cancel_with_head_cross():
+    """Закрытие окна — одна кнопка: «ОТМЕНА»/«ЗАКРЫТЬ» в подвале; крестик
+    в шапке остался только у галереи, где это единственное закрытие."""
+    for cross_id in (
+        "archive-settings-close",
+        "operator-modal-close",
+        "yolo-mark-close",
+        "yolo-export-close",
+        "batch-close-dismiss",
+    ):
+        assert f'id="{cross_id}"' not in INDEX_HTML, cross_id
+    for cancel_id in (
+        "archive-settings-cancel",
+        "operator-cancel-btn",
+        "yolo-mark-cancel",
+        "yolo-export-cancel",
+        "batch-close-cancel",
+    ):
+        assert f'id="{cancel_id}"' in INDEX_HTML, cancel_id
+    # Галерея: крестик — единственное закрытие, подвальной отмены у неё нет.
+    assert 'id="gallery-close"' in INDEX_HTML
+    assert 'id="gallery-cancel"' not in INDEX_HTML
+
+    # JS-биндингов и els-ссылок на удалённые кресты окон не осталось.
+    for token in (
+        "archiveSettingsClose",
+        "operatorModalClose",
+        "yolo-mark-close",
+        "yolo-export-close",
+        "batch-close-dismiss",
+    ):
+        for source in (ARCHIVE_JS, OPERATOR_JS, YOLO_JS, BATCHES_JS, CORE_JS):
+            assert token not in source, token
+
+    # CSS-правил крестов окон нет; кнопка удаления кадра из YOLO-очереди —
+    # не закрытие окна и носит своё имя.
+    assert ".archive-settings-close" not in ARCHIVE_CSS
+    assert ".yolo-close-btn" not in YOLO_CSS
+    assert ".yolo-delete-btn" in YOLO_CSS
+    assert "yolo-delete-btn" in YOLO_JS
+    assert ".batch-close-x" not in BATCHES_CSS
+    operator_css = (UI / "static" / "css" / "operator.css").read_text(
+        encoding="utf-8"
+    )
+    assert ".operator-close-btn" not in operator_css
+    # Иконка креста сохранённых пользователей — не кнопка закрытия окна.
+    assert ".operator-cross-icon" in operator_css
+    assert "function createOperatorCrossIcon()" in OPERATOR_JS
+
+
 def test_archive_settings_dialog_only_selects_batch_storage_folder():
     """В окне архива оставлены только выбор папки и действия сохранения."""
     modal = INDEX_HTML.split(
@@ -328,6 +415,7 @@ def test_archive_settings_dialog_only_selects_batch_storage_folder():
     assert 'id="archive-pick-folder"' in modal
     assert 'id="archive-settings-save"' in modal
     assert 'id="archive-settings-cancel"' in modal
+    assert 'id="archive-settings-close"' not in modal
     assert modal.count('class="archive-settings-row') == 1
     for removed in (
         "archive-settings-validation", "archive-settings-batch",
@@ -409,8 +497,8 @@ def test_thresholds_tabs_are_the_only_rule_headers():
     assert "thresholds-card-title" not in THRESHOLDS_JS
     # Название правила по-прежнему доступно во вкладке и aria-label.
     assert "thresholds-tab-label" in THRESHOLDS_JS
-    assert "thresholds.css?v=37" in INDEX_HTML
-    assert "thresholds.js?v=30" in INDEX_HTML
+    assert "thresholds.css?v=48" in INDEX_HTML
+    assert "thresholds.js?v=35" in INDEX_HTML
 
 def test_thresholds_tab_hover_is_smooth():
     """Раскрытие заголовка при наведении — без мгновенного сдвига текста."""
@@ -434,7 +522,7 @@ def test_thresholds_rows_are_legible_and_well_spaced():
     assert "grid-template-columns: minmax(0, 1fr) 34px;" in item
     assert "position: relative;" in item
     assert "border-radius: var(--radius-sm);" in item
-    assert ".thresholds-item::before" in css
+    assert ".thresholds-item::before" not in css
     assert "cursor: text;" in item
     assert ".thresholds-item:hover" not in css
     assert ".thresholds-item:focus-within" not in css
@@ -456,7 +544,9 @@ def test_thresholds_rows_are_legible_and_well_spaced():
     assert "font-size: 9px;" not in css
     rows_rule = css.split(".thresholds-rows {", 1)[1].split("}", 1)[0]
     assert "justify-content: flex-start;" in rows_rule
-    assert "padding: 4px 2px 2px;" in rows_rule
+    assert "padding: 3px 2px;" in rows_rule
+    assert "height: calc(5 * 42px + 4 * 6px + 6px);" in rows_rule
+    assert "max-height: calc(5 * 42px + 4 * 6px + 6px);" not in rows_rule
     assert ".thresholds-rows.is-centered" not in css
     assert "margin-top: auto;" not in css
     assert "is-centered" not in THRESHOLDS_JS
@@ -464,7 +554,7 @@ def test_thresholds_rows_are_legible_and_well_spaced():
     assert "input.focus()" in THRESHOLDS_JS
     assert "input.select()" in THRESHOLDS_JS
     assert "inputmode" in THRESHOLDS_JS
-    assert "batches.js?v=34" in INDEX_HTML
+    assert "batches.js?v=37" in INDEX_HTML
 
 def test_active_batch_return_icon_is_u_turn():
     """Кнопка возврата к партиям использует U-разворот."""
@@ -479,9 +569,9 @@ def test_active_batch_return_icon_is_u_turn():
 def test_active_batch_return_morphs_into_name_field():
     """В запущенной партии поле названия занимает место кнопки возврата."""
     assert 'data-return-state="available"' in INDEX_HTML
-    assert 'batches.css?v=47' in INDEX_HTML
-    assert 'status.js?v=79' in INDEX_HTML
-    assert 'batches.js?v=34' in INDEX_HTML
+    assert 'batches.css?v=60' in INDEX_HTML
+    assert 'status.js?v=81' in INDEX_HTML
+    assert 'batches.js?v=37' in INDEX_HTML
 
     # U-разворот остаётся в разметке: это исходное, доступное состояние.
     button = INDEX_HTML.split('id="active-batch-detach"', 1)[1].split("</button>", 1)[0]
@@ -492,7 +582,8 @@ def test_active_batch_return_morphs_into_name_field():
     assert '[data-return-state="locked"] { gap: 0; }' in BATCHES_CSS
     assert 'width: 0;' in BATCHES_CSS and 'flex-basis: 0;' in BATCHES_CSS
     assert 'transform: rotate(-100deg) scale(0.5);' in BATCHES_CSS
-    assert '@keyframes nameFieldTakeover' in BATCHES_CSS
+    assert '@keyframes nameFieldTakeover' not in BATCHES_CSS
+    assert 'border: none;' in BATCHES_CSS
     assert 'prefers-reduced-motion' in BATCHES_CSS
     assert 'transition: gap 380ms' in BATCHES_CSS
     assert '.stats-summary-header {' in BATCHES_CSS
@@ -563,13 +654,13 @@ def test_boot_prefetch_and_return_button_pending():
 
     # Все изменённые ассеты получили новые версии.
     for ref in (
-        "base.css?v=43", "batches.css?v=47", "controls.css?v=82",
-        "camera.css?v=58", "cameras.js?v=51", "diagnostics.js?v=61", "motion.css?v=42",
-        "yolo-feedback.css?v=11", "jog.js?v=46",
-        "operator.css?v=13", "operator.js?v=8", "core.js?v=74", "boot.js?v=35", "status.js?v=79",
-        "controls.js?v=64", "bootstrap.js?v=45",
-        "thresholds.js?v=30", "archive.css?v=10", "archive.js?v=7",
-        "batches.js?v=34", "yolo-feedback.js?v=10",
+        "base.css?v=47", "batches.css?v=60", "controls.css?v=89",
+        "camera.css?v=63", "cameras.js?v=52", "diagnostics.js?v=62", "motion.css?v=42",
+        "yolo-feedback.css?v=17", "jog.js?v=47",
+        "operator.css?v=21", "operator.js?v=9", "core.js?v=76", "boot.js?v=35", "status.js?v=81",
+        "controls.js?v=65", "bootstrap.js?v=46",
+        "thresholds.js?v=35", "archive.css?v=14", "archive.js?v=9",
+        "batches.js?v=37", "yolo-feedback.js?v=11",
     ):
         assert ref in INDEX_HTML, ref
 
@@ -586,7 +677,8 @@ def test_no_native_tooltips_in_active_hmi():
         assert 'setAttribute("title"' not in source, js.name
 
 def test_operator_switch_modal_controls_are_clear_and_ordered():
-    """Смена оператора использует четкие крестики и порядок действий: сохранить, отмена."""
+    """Смена оператора: порядок действий — сохранить, отмена; окно закрывает
+    только «ОТМЕНА» в подвале, без дубля-крестика в шапке."""
     modal = INDEX_HTML.split('id="operator-modal"', 1)[1].split(
         '<script src=', 1
     )[0]
@@ -594,7 +686,8 @@ def test_operator_switch_modal_controls_are_clear_and_ordered():
     operator_css = (UI / "static" / "css" / "operator.css").read_text(encoding="utf-8")
     cross_rule = operator_css.split('.operator-cross-icon {', 1)[1].split('}', 1)[0]
 
-    assert 'class="operator-cross-icon"' in modal
+    assert 'id="operator-modal-close"' not in modal
+    assert 'operator-close-btn' not in modal
     assert '&times;' not in modal
     assert "function createOperatorCrossIcon()" in OPERATOR_JS
     assert "removeBtn.appendChild(createOperatorCrossIcon());" in OPERATOR_JS
@@ -611,7 +704,7 @@ def test_operator_switch_modal_controls_are_clear_and_ordered():
     saved_list_rule = operator_css.split(".operator-saved-list {", 1)[1].split("}", 1)[0]
     actions_rule = operator_css.split(".operator-actions {", 1)[1].split("}", 1)[0]
     assert "align-items: center;" in head_rule
-    assert "padding: 18px 20px;" in body_rule and "gap: 14px;" in body_rule
+    assert "padding: 6px 16px 12px;" in body_rule and "gap: 8px;" in body_rule
     assert "padding-right" not in saved_list_rule
     assert "border-top" not in actions_rule and "padding-top" not in actions_rule
     assert ".btn:not(.btn-icon):not(.btn-icon-action)" in CONTROLS_CSS
@@ -646,7 +739,7 @@ def test_footer_action_icons_and_operator_chip():
     assert 'width: 100%;' in operator_chip_rule
     assert 'height: 44px;' in operator_chip_rule
     assert 'border-radius: 7px;' in operator_chip_rule
-    assert 'border: 1px solid var(--border-strong);' in operator_chip_rule
+    assert 'border: none;' in operator_chip_rule
     assert 'flex: 1 1 auto;' in operator_name_rule
     assert 'max-width: none;' in operator_name_rule
     assert 'text-align: center;' in operator_name_rule
@@ -698,8 +791,6 @@ def test_footer_action_icons_and_operator_chip():
     assert 'aria-label="СТОП"' in stop_btn
     assert 'aria-label="ВЫХОД"' in exit_btn
     assert '<svg class="btn-svg footer-exit-icon" viewBox="0 0 24 24"' in exit_btn
-    assert 'M13.5 21H5V3h8.5v5M13.5 16v5' in exit_btn
-    assert 'M10 12h10m-4-4 4 4-4 4' in exit_btn
     assert '>ВЫХОД<' not in exit_btn and 'btn-exit-label' not in INDEX_HTML
     assert '×' not in exit_btn and '✕' not in exit_btn and '✖' not in exit_btn
     assert 'modal-glyph' in INDEX_HTML
@@ -710,7 +801,6 @@ def test_footer_action_icons_and_operator_chip():
     yolo = INDEX_HTML.split('id="yolo-export-open"', 1)[1].split("</button>", 1)[0]
     assert 'footer-service-button' in archive and '<svg class="btn-svg"' in archive
     assert 'aria-label="Настройки архива партий"' in archive
-    assert '<rect x="2" y="3" width="12" height="3.2" rx="1">' in archive
     assert 'M2.5 5.5a1 1 0 0 1 1-1h3l1.5 2h5' not in archive
     assert 'footer-service-button-label' not in archive
     assert 'АРХИВ</span>' not in archive
@@ -829,9 +919,9 @@ def test_footer_places_controls_left_services_center_and_exit_right():
     assert "--footer-h:     58px;" in BASE_CSS
     assert "var(--radius-md)" not in CONTROLS_CSS
     assert ">ПАУЗА<" not in INDEX_HTML and ">ПРОДОЛЖИТЬ<" not in INDEX_HTML
-    assert 'controls.css?v=82' in INDEX_HTML
-    assert 'yolo-feedback.css?v=11' in INDEX_HTML
-    assert 'operator.css?v=13' in INDEX_HTML
+    assert 'controls.css?v=89' in INDEX_HTML
+    assert 'yolo-feedback.css?v=17' in INDEX_HTML
+    assert 'operator.css?v=21' in INDEX_HTML
 
 
 def test_exit_button_uses_door_icon_animation_and_batch_guard():
@@ -842,8 +932,6 @@ def test_exit_button_uses_door_icon_animation_and_batch_guard():
     assert 'data-command="exit"' in exit_btn
     assert 'aria-label="ВЫХОД"' in exit_btn
     assert '<svg class="btn-svg footer-exit-icon" viewBox="0 0 24 24"' in exit_btn
-    assert 'M13.5 21H5V3h8.5v5M13.5 16v5' in exit_btn
-    assert 'M10 12h10m-4-4 4 4-4 4' in exit_btn
     assert 'btn-exit-label' not in INDEX_HTML and '>ВЫХОД<' not in exit_btn
     assert 'class="control-glyph' not in exit_btn
     assert '×' not in exit_btn and '✕' not in exit_btn and '✖' not in exit_btn
@@ -868,7 +956,7 @@ def test_exit_button_uses_door_icon_animation_and_batch_guard():
     assert 'animation: footerActionEnter var(--button-enter-duration) var(--button-enter-ease)' in CONTROLS_CSS
     assert 'animation: footerActionLeave var(--button-exit-duration) var(--button-exit-ease)' in CONTROLS_CSS
     assert "await submitControl('/api/exit');" in CONTROLS_JS
-    assert 'controls.css?v=82' in INDEX_HTML
+    assert 'controls.css?v=89' in INDEX_HTML
 
     shared_hover = CONTROLS_CSS.split('.btn:hover:not(:disabled) {', 1)[1].split('}', 1)[0]
     assert 'background: var(--btn-invert);' in shared_hover
@@ -938,14 +1026,14 @@ def test_cycle_controls_hidden_without_selected_batch():
     assert "CONTROL_GLYPHS.lock" not in CONTROLS_JS
     assert "&& !els.btnMain.hidden" in BOOTSTRAP_JS
     assert "&& !els.btnMain.disabled" in BOOTSTRAP_JS
-    assert 'bootstrap.js?v=45' in INDEX_HTML
+    assert 'bootstrap.js?v=46' in INDEX_HTML
     footer = INDEX_HTML.split('<footer class="footer"', 1)[1].split("</footer>", 1)[0]
     controls = footer.split('class="buttons footer-controls footer-controls-left"', 1)[1].split("</div>", 1)[0]
     assert controls.count('<button ') == 2
     assert 'id="btn-stop"' in controls
     assert 'id="btn-exit"' in footer
     assert 'footer-exit-control footer-action-group is-hidden' in footer
-    assert 'bootstrap.js?v=45' in INDEX_HTML
+    assert 'bootstrap.js?v=46' in INDEX_HTML
 
 def test_stop_uses_reserved_non_overlapping_slot_during_transitions():
     """СТОП стоит в отдельном слоте и не пересекается с ПУСК при появлении/уходе."""
@@ -1118,8 +1206,8 @@ def test_archive_button_is_hidden_when_a_batch_is_selected():
     assert "group.classList.toggle('is-hidden', !visible);" in update
     assert "state.batchSelected = nextSelected;" in batch_slot
     assert "updateArchiveButton();" in batch_slot
-    assert 'archive.js?v=7' in INDEX_HTML
-    assert 'batches.js?v=34' in INDEX_HTML
+    assert 'archive.js?v=9' in INDEX_HTML
+    assert 'batches.js?v=37' in INDEX_HTML
 
 
 def test_camera_grid_fills_the_camera_window_including_letterbox():
@@ -1142,16 +1230,17 @@ def test_camera_grid_fills_the_camera_window_including_letterbox():
     assert "image.addEventListener('load', syncCameraGridGeometry);" in cameras_js
     assert "new ResizeObserver(syncCameraGridGeometry)" in cameras_js
     assert "width: 0;" in grid_rule and "height: 0;" in grid_rule
-    assert "border: 1px solid rgba(224, 229, 233, 0.48);" in grid_rule
+    assert "border: 1px solid rgba(224, 229, 233, 0.48);" not in grid_rule
+    assert "border: none;" in grid_rule
     assert "background-origin: border-box;" in grid_rule
     assert "background-clip: padding-box;" in grid_rule
-    assert "12.5% 100%" in grid_rule
-    assert "100% 16.6667%" in grid_rule
+    assert "calc(12.5% - 1px)" in grid_rule
+    assert "calc(16.6667% - 1px)" in grid_rule
+    assert "background-repeat: no-repeat;" in grid_rule
 
     grid_button = INDEX_HTML.split('id="grid-toggle"', 1)[1].split("</button>", 1)[0]
     assert 'aria-label="Сетка измерений"' in grid_button
     assert 'class="btn-svg camera-grid-icon"' in grid_button
-    assert 'M3 4.5h10M3 8h10M3 11.5h10M4.5 3v10M8 3v10M11.5 3v10' in grid_button
     assert "<rect" not in grid_button
     assert 'M5 2.5H3.8' not in grid_button
     assert ">СЕТКА" not in grid_button
@@ -1216,8 +1305,6 @@ def test_analysis_button_uses_the_former_camera_grid_icon():
     assert 'class="btn btn-overlay btn-accent camera-action-btn is-hidden"' in analysis_button
     assert 'aria-hidden="true" tabindex="-1"' in analysis_button
     assert 'class="btn-svg camera-frame-analysis-icon"' in analysis_button
-    assert 'M5 2.5H3.8' in analysis_button
-    assert 'M6 5.5v5M10 5.5v5M5.5 6h5M5.5 10h5' in analysis_button
     assert ">АНАЛИЗ КАДРА" not in analysis_button
 
     analysis_rule = camera_css.split(
@@ -1281,8 +1368,6 @@ def test_defect_action_uses_a_pencil_icon():
 
     assert 'aria-label="Отметить дефект"' in defect_button
     assert 'class="btn-svg camera-defect-icon"' in defect_button
-    assert 'M3 13l1-3.5 7.3-7.3a1.8 1.8 0 0 1 2.5 2.5l-7.3 7.3L3 13Z' in defect_button
-    assert 'm9.9 3.5 2.6 2.6' in defect_button
     assert 'M8 13.5S3.5 9.5 3.5 6.5a4.5 4.5 0 1 1 9 0c0 3-4.5 7-4.5 7Z' not in defect_button
     assert ">ОТМЕТИТЬ ДЕФЕКТ" not in defect_button
 

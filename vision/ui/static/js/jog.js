@@ -284,7 +284,6 @@ async function triggerJogStep(direction, btn) {
             b.classList.toggle('jog-active', b === btn);
         });
     }
-    clearControlError();
 
     const result = await apiPostJson('/api/jog/step', {direction}, true);
     state.jogStepPending = false;
@@ -326,7 +325,6 @@ async function beginJogHold(direction, btn) {
     );
     disableSelectedAnalysisButton();
     btn.classList.add('jog-active');
-    clearControlError();
 
     state.jogStartPromise = apiPostJson(
         '/api/jog/hold/start',

@@ -162,9 +162,6 @@ function applyOperatorModalMode(mode) {
         );
         els.operatorModalSubtitle.classList.toggle('is-hidden', !mandatory);
     }
-    if (els.operatorModalClose) {
-        els.operatorModalClose.classList.toggle('is-hidden', mandatory);
-    }
     if (els.operatorCancelBtn) {
         els.operatorCancelBtn.classList.toggle('is-hidden', mandatory);
     }
@@ -373,11 +370,6 @@ function setupOperatorControls() {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
             openFromChip();
-        });
-    }
-    if (els.operatorModalClose) {
-        els.operatorModalClose.addEventListener('click', () => {
-            closeOperatorModal(false);
         });
     }
     if (els.operatorCancelBtn) {

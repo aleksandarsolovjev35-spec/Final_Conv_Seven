@@ -17,7 +17,7 @@
 .gallery-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(0, 0, 0, 0.82);
+    background: rgba(8, 11, 14, 0.82);
 }
 
 .gallery-content {
@@ -25,10 +25,10 @@
     width: 92vw;
     max-width: 1400px;
     max-height: 88vh;
-    background: var(--bg-1);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+    background: var(--panel);
+    border: none;
+    border-radius: var(--radius);
+    box-shadow: none;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -38,8 +38,8 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 16px 24px;
-    border-bottom: 1px solid var(--border);
+    padding: 14px 18px;
+    border-bottom: none;
     flex-shrink: 0;
 }
 
@@ -47,7 +47,7 @@
     flex: 0 0 auto;
     max-width: 240px;
     overflow: hidden;
-    font-size: 18px;
+    font-size: 14px;
     font-weight: 700;
     color: var(--accent);
     letter-spacing: 1px;
@@ -71,7 +71,7 @@
     padding: 3px 10px;
     overflow: hidden;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
+    border: none;
     color: var(--text-dim);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -123,7 +123,7 @@
 
 .gallery-card {
     background: var(--bg-2);
-    border: 1px solid var(--border);
+    border: none;
     border-radius: var(--radius);
     overflow: hidden;
     transition: border-color var(--t-fast);
@@ -138,7 +138,7 @@
     color: var(--accent);
     letter-spacing: 1px;
     text-transform: uppercase;
-    border-bottom: 1px solid var(--border);
+    border-bottom: none;
     font-family: var(--font-ui);
 }
 
@@ -192,7 +192,7 @@
 
 .gallery-defects {
     padding: 10px 24px;
-    border-top: 1px solid var(--border);
+    border-top: none;
     font-size: 12px;
     font-family: var(--font-ui);
     flex-shrink: 0;

@@ -156,9 +156,6 @@ const els = {
     analyzeSelectedFrame: $('analyze-selected-frame'),
     cameraContainer:  null,
 
-    controlError:      $('control-error'),
-    faultBanner:       $('fault-banner'),
-
     statsSummary:         $('stats-summary'),
     statsBody:            $('stats-body'),
 
@@ -185,7 +182,6 @@ const els = {
     archiveSettingsGroup: $('archive-settings-group'),
     archiveSettingsModal: $('archive-settings-modal'),
     archiveSettingsBackdrop: document.querySelector('.archive-settings-backdrop'),
-    archiveSettingsClose: $('archive-settings-close'),
     archiveSettingsCancel: $('archive-settings-cancel'),
     archivePickFolder: $('archive-pick-folder'),
     archiveSettingsSave: $('archive-settings-save'),
@@ -199,7 +195,6 @@ const els = {
     operatorModalBackdrop: $('operator-modal-backdrop'),
     operatorModalTitle:   $('operator-modal-title'),
     operatorModalSubtitle: $('operator-modal-subtitle'),
-    operatorModalClose:   $('operator-modal-close'),
     operatorForm:         $('operator-form'),
     operatorFioInput:     $('operator-fio-input'),
     operatorSavedSection: $('operator-saved-section'),
@@ -314,7 +309,7 @@ mainBuffer.addEventListener('error', () => {
 
 // ─── API ─────────────────────────────────────────────────────
 
-async function api(path, options = {}, controlFeedback = false) {
+async function api(path, options = {}) {
     try {
         const res = await fetch(path, options);
         const ct = res.headers.get('content-type') || '';
@@ -326,7 +321,6 @@ async function api(path, options = {}, controlFeedback = false) {
         return payload;
     } catch (err) {
         console.warn(`[API] ${path}:`, err.message);
-        if (controlFeedback) showControlError(err.message || `Ошибка запроса ${path}`);
         return null;
     }
 }
@@ -339,17 +333,6 @@ async function apiPostJson(path, payload, feedback = false) {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(payload || {}),
     }, feedback);
-}
-
-function showControlError(message) {
-    if (!els.controlError) return;
-    setIfChanged(els.controlError, message || 'Неизвестная ошибка');
-    els.controlError.classList.remove('is-hidden');
-}
-function clearControlError() {
-    if (!els.controlError) return;
-    els.controlError.classList.add('is-hidden');
-    setIfChanged(els.controlError, '');
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
