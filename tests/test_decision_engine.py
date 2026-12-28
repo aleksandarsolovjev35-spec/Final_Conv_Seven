@@ -185,7 +185,7 @@ class DecisionEngineTest(unittest.TestCase):
             "short_omission", "black_spots_omission",
             "top_contacts", "top_platform", "sinks",
             "glass", "glass_on_contacts",
-            "platform_contacts_overlap",
+            "platform_contacts_overlap", "ring_snake",
         ]
         with self.assertRaisesRegex(RuntimeError, "No active defect rules"):
             DecisionEngine(thresholds=thresholds)
@@ -204,6 +204,7 @@ class DecisionEngineTest(unittest.TestCase):
         self.assertEqual({rule.name for rule in top}, {
             "top_contacts", "top_platform", "sinks", "glass",
             "glass_on_contacts", "platform_contacts_overlap",
+            "ring_snake",
         })
 
     def test_rules_for_roles_empty(self):
