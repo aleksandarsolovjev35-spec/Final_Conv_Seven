@@ -28,13 +28,6 @@ function syncActiveBatchReturn() {
 
     if (bar.dataset.returnState !== nextState) {
         bar.dataset.returnState = nextState;
-        bar.classList.remove('is-morphing');
-        void bar.offsetWidth;
-        bar.classList.add('is-morphing');
-        clearTimeout(bar._morphTimer);
-        bar._morphTimer = setTimeout(
-            () => bar.classList.remove('is-morphing'), 460,
-        );
     }
 
     button.disabled = !clickable;
@@ -328,12 +321,11 @@ function renderBatchList(items = [], activeId = null) {
             close.className = 'batch-card-close';
             close.textContent = '✕';
             close.setAttribute('aria-label', 'Закрыть партию');
+            close.setAttribute('aria-haspopup', 'dialog');
             close.disabled = batchActionPending;
             close.addEventListener('click', (e) => {
                 e.stopPropagation();
-                if (window.confirm('Закрыть партию? После закрытия продолжить её будет нельзя.')) {
-                    batchRequest('/api/batches/close', {batch_id: item.batch_id});
-                }
+                openBatchCloseModal(item);
             });
             head.append(close);
         } else {
@@ -411,6 +403,70 @@ function renderBatchList(items = [], activeId = null) {
     markBatchListRendered();
 }
 
+// ─── Модальное окно закрытия партии ────────────────────────────────
+// Закрытие необратимо, поэтому крестик карточки открывает подтверждение
+// в стиле остальных окон HMI вместо браузерного confirm().
+
+let batchClosePendingId = null;
+let batchCloseReturnFocus = null;
+
+function isBatchCloseModalOpen() {
+    const modal = document.getElementById('batch-close-modal');
+    return !!(modal && !modal.classList.contains('is-hidden'));
+}
+
+function openBatchCloseModal(item) {
+    const modal = document.getElementById('batch-close-modal');
+    if (!modal || !item || !item.batch_id || batchActionPending) return;
+    batchClosePendingId = item.batch_id;
+    batchCloseReturnFocus = document.activeElement;
+    const nameNode = document.getElementById('batch-close-name');
+    if (nameNode) nameNode.textContent = item.batch_id;
+    const counts = item.counts || {};
+    const values = {
+        'batch-close-total': counts.total,
+        'batch-close-good': counts.good,
+        'batch-close-bad': counts.bad,
+        'batch-close-cleanup': counts.cleanup,
+    };
+    Object.entries(values).forEach(([id, value]) => {
+        const node = document.getElementById(id);
+        if (node) node.textContent = value || 0;
+    });
+    const note = document.getElementById('batch-close-note');
+    if (note) {
+        note.textContent = (counts.total || 0) > 0
+            ? 'Партия будет завершена, упакована в архив и отправлена аналитику.'
+            : 'Партия пуста: она будет удалена без архива и отправки аналитику.';
+    }
+    modal.classList.remove('is-hidden');
+    const cancelBtn = document.getElementById('batch-close-cancel');
+    if (cancelBtn && typeof cancelBtn.focus === 'function') {
+        // Необратимое действие: фокус сразу на отмене, а не на подтверждении.
+        cancelBtn.focus();
+    }
+}
+
+function closeBatchCloseModal() {
+    const modal = document.getElementById('batch-close-modal');
+    if (!modal) return;
+    modal.classList.add('is-hidden');
+    batchClosePendingId = null;
+    const returnFocus = batchCloseReturnFocus;
+    batchCloseReturnFocus = null;
+    if (returnFocus && returnFocus.isConnected
+        && typeof returnFocus.focus === 'function') {
+        returnFocus.focus();
+    }
+}
+
+function confirmBatchClose() {
+    const batchId = batchClosePendingId;
+    if (!batchId || batchActionPending) return;
+    closeBatchCloseModal();
+    batchRequest('/api/batches/close', {batch_id: batchId});
+}
+
 function updateBatchStatus(batch) {
     if (!batch) return;
     const selected = batch.selected === true;
@@ -481,8 +537,6 @@ async function batchRequest(path, payload) {
         if (path === '/api/batches/open' && result && result.ok === true) {
             const idInput = document.getElementById('batch-id-input');
             if (idInput) idInput.value = '';
-            const returnedInput = document.getElementById('batch-returned-input');
-            if (returnedInput) returnedInput.checked = false;
         }
         const tasks = [apiGet('/api/batches')];
         if (typeof fetchStatus === 'function') {
@@ -526,12 +580,13 @@ function setupBatchManagement() {
     };
     bind('batch-open', () => {
         const input = document.getElementById('batch-id-input');
-        const returnedInput = document.getElementById('batch-returned-input');
         batchRequest('/api/batches/open', {
             batch_id: input ? input.value.trim() : '',
-            returned: Boolean(returnedInput && returnedInput.checked),
         });
     });
+    bind('batch-close-confirm', confirmBatchClose);
+    bind('batch-close-cancel', closeBatchCloseModal);
+    bind('batch-close-backdrop', closeBatchCloseModal);
     bind('active-batch-detach', () => {
         if (!batchReturnAvailable()) return;
         batchRequest('/api/batches/detach');

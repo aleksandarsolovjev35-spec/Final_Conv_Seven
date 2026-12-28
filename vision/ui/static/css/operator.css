@@ -25,7 +25,7 @@
     height: 44px;
     padding: 4px 8px;
     background: var(--panel-raised);
-    border: 1px solid var(--border-strong);
+    border: none;
     border-radius: 7px;
     color: var(--text);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
@@ -90,7 +90,7 @@
     padding: 6px;
     color: var(--accent);
     background: var(--bg-1);
-    border: 1px solid var(--border);
+    border: none;
     border-radius: 7px;
     fill: none;
     stroke: currentColor;
@@ -137,19 +137,19 @@
 .operator-modal-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(10, 14, 18, 0.88);
+    background: rgba(8, 11, 14, 0.82);
 }
 
 .operator-dialog {
     position: relative;
-    width: min(540px, 92vw);
+    width: min(440px, 92vw);
     max-height: 88vh;
     display: flex;
     flex-direction: column;
-    background: var(--bg-1);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+    background: var(--panel);
+    border: none;
+    border-radius: var(--radius);
+    box-shadow: none;
     overflow: hidden;
 }
 
@@ -158,8 +158,8 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
-    padding: 16px 20px 14px;
-    border-bottom: 1px solid var(--border);
+    padding: 10px 16px 4px;
+    border-bottom: none;
 }
 
 .operator-modal.is-switch-mode .operator-head {
@@ -175,8 +175,8 @@
 
 .operator-title {
     color: var(--accent);
-    font: 700 14px var(--font-ui);
-    letter-spacing: 1.2px;
+    font: 700 13px var(--font-ui);
+    letter-spacing: 1px;
     text-transform: uppercase;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -185,16 +185,9 @@
 
 .operator-subtitle {
     color: var(--text-dim);
-    font: 500 12px var(--font-ui);
-    line-height: 1.35;
+    font: 500 11.5px var(--font-ui);
+    line-height: 1.3;
     overflow-wrap: anywhere;
-}
-
-.operator-close-btn {
-    flex: 0 0 auto;
-    --btn-color: var(--text-dim);
-    --btn-invert: var(--bad);
-    --btn-focus: var(--bad);
 }
 
 .operator-cross-icon {
@@ -211,10 +204,15 @@
 .operator-body {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 18px 20px;
+    gap: 8px;
+    padding: 6px 16px 12px;
     overflow-y: auto;
+    /* Без видимого ползунка: прокрутка колесом мыши. */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
 }
+
+.operator-body::-webkit-scrollbar { display: none; }
 
 .operator-field {
     display: flex;
@@ -223,22 +221,16 @@
     min-width: 0;
 }
 
-.operator-label {
-    color: var(--text-dim);
-    font: 700 10px var(--font-ui);
-    letter-spacing: 0.7px;
-    text-transform: uppercase;
-}
 
 .operator-input {
     width: 100%;
-    height: 40px;
-    padding: 0 12px;
+    height: 34px;
+    padding: 0 10px;
     background: var(--bg-0);
-    border: 1px solid var(--border-strong);
+    border: none;
     border-radius: var(--radius-sm);
     color: var(--text);
-    font: 600 14px var(--font-ui);
+    font: 600 13px var(--font-ui);
     user-select: text;
     -webkit-user-select: text;
     transition: border-color var(--t-fast) var(--ease);
@@ -259,7 +251,7 @@
 .operator-saved-section {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
 }
 
@@ -273,19 +265,15 @@
 .operator-saved-list {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    max-height: 196px;
+    gap: 4px;
+    max-height: 166px;
     overflow-y: auto;
+    /* Без видимого ползунка: прокрутка колесом мыши. */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
 }
 
-.operator-saved-list::-webkit-scrollbar {
-    width: 5px;
-}
-
-.operator-saved-list::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border-radius: 3px;
-}
+.operator-saved-list::-webkit-scrollbar { display: none; }
 
 .operator-saved-item {
     display: flex;
@@ -298,11 +286,11 @@
     flex: 1 1 auto;
     justify-content: flex-start;
     min-width: 0;
-    height: 34px;
-    padding: 0 12px;
+    height: 30px;
+    padding: 0 10px;
     text-transform: none;
     letter-spacing: 0.2px;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
 }
 
@@ -321,8 +309,8 @@
 
 .operator-saved-remove {
     flex: 0 0 auto;
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     --btn-color: var(--text-dim);
     --btn-border: var(--border-strong);
     --btn-invert: var(--bad);
@@ -330,12 +318,12 @@
 }
 
 .operator-error {
-    padding: 8px 12px;
+    padding: 6px 10px;
     background: var(--bad-bg);
-    border: 1px solid rgba(201, 118, 118, 0.35);
+    border: none;
     border-radius: var(--radius-sm);
     color: var(--bad);
-    font: 600 11.5px var(--font-ui);
+    font: 600 11px var(--font-ui);
     overflow-wrap: anywhere;
 }
 
@@ -344,6 +332,10 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
+}
+
+.operator-actions .btn {
+    height: 36px;
 }
 
 #operator-exit-btn {

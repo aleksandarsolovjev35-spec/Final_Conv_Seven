@@ -9,7 +9,6 @@ function historyPlaceholderCard() {
     return `
         <div class="history-card history-card-placeholder" aria-hidden="true">
             <div class="history-card-id">&nbsp;</div>
-            <div class="history-card-symbol">—</div>
         </div>
     `;
 }
@@ -37,7 +36,6 @@ function updateRecentParts(parts) {
                  aria-label="Корпус \u2116\u00a0${p.id} · ${symbol}"
                  style="cursor:pointer">
                 <div class="history-card-id">\u2116\u00a0${p.id}</div>
-                <div class="history-card-symbol">${symbol}</div>
             </div>
         `;
     });
