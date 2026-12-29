@@ -5,22 +5,22 @@
 <head>
     <meta charset="UTF-8">
     <title>Роботехнический комплекс конвейерного типа 7</title>
-    <link rel="stylesheet" href="/static/css/base.css?v=47">
-    <link rel="stylesheet" href="/static/css/blocks.css?v=33">
-    <link rel="stylesheet" href="/static/css/camera.css?v=63">
-    <link rel="stylesheet" href="/static/css/axis.css?v=34">
-    <link rel="stylesheet" href="/static/css/history-strip.css?v=77">
-    <link rel="stylesheet" href="/static/css/stats.css?v=55">
-    <link rel="stylesheet" href="/static/css/jog.css?v=45">
-    <link rel="stylesheet" href="/static/css/controls.css?v=89">
-    <link rel="stylesheet" href="/static/css/gallery.css?v=37">
-    <link rel="stylesheet" href="/static/css/process.css?v=65">
+    <link rel="stylesheet" href="/static/css/base.css?v=43">
+    <link rel="stylesheet" href="/static/css/blocks.css?v=31">
+    <link rel="stylesheet" href="/static/css/camera.css?v=58">
+    <link rel="stylesheet" href="/static/css/axis.css?v=33">
+    <link rel="stylesheet" href="/static/css/history-strip.css?v=74">
+    <link rel="stylesheet" href="/static/css/stats.css?v=53">
+    <link rel="stylesheet" href="/static/css/jog.css?v=40">
+    <link rel="stylesheet" href="/static/css/controls.css?v=82">
+    <link rel="stylesheet" href="/static/css/gallery.css?v=35">
+    <link rel="stylesheet" href="/static/css/process.css?v=60">
     <link rel="stylesheet" href="/static/css/motion.css?v=42">
-    <link rel="stylesheet" href="/static/css/thresholds.css?v=48">
-    <link rel="stylesheet" href="/static/css/archive.css?v=14">
-    <link rel="stylesheet" href="/static/css/yolo-feedback.css?v=17">
-    <link rel="stylesheet" href="/static/css/operator.css?v=21">
-    <link rel="stylesheet" href="/static/css/batches.css?v=60">
+    <link rel="stylesheet" href="/static/css/thresholds.css?v=37">
+    <link rel="stylesheet" href="/static/css/archive.css?v=10">
+    <link rel="stylesheet" href="/static/css/yolo-feedback.css?v=11">
+    <link rel="stylesheet" href="/static/css/operator.css?v=13">
+    <link rel="stylesheet" href="/static/css/batches.css?v=47">
 </head>
 <body>
 
@@ -100,15 +100,15 @@
                             </div>
                         </div>
                     <div class="line-position-labels" aria-label="Позиции линии">
-                        <span class="stage-position">ВХОД</span>
+                        <span class="stage-position">+0 · ВХОД</span>
                         <span>+1</span>
                         <span>+2</span>
                         <span>+3</span>
-                        <span class="stage-position">КОНТРОЛЬ</span>
+                        <span class="stage-position">+4 · КОНТРОЛЬ</span>
                         <span>+5</span>
                         <span>+6</span>
-                        <span class="stage-position">СОРТИРОВКА</span>
-                        <span class="stage-position">СБРОС</span>
+                        <span class="stage-position">+7 · СОРТИРОВКА</span>
+                        <span class="stage-position">+8 · СБРОС</span>
                     </div>
                     </div>
                 </section>
@@ -117,34 +117,44 @@
                         <div id="history-cards" class="history-cards">
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                             <div class="history-card history-card-placeholder" aria-hidden="true">
                                 <div class="history-card-id">&nbsp;</div>
-                                                            </div>
+                                <div class="history-card-symbol">—</div>
+                            </div>
                         </div>
                     </div>
                     <div class="process-phase-panel" data-ui-block="process-phase">
@@ -161,6 +171,13 @@
             </section>
 
             <aside id="stats-panel" class="stats-panel" data-ui-block="right-panel">
+                <div id="control-error" class="control-error is-hidden"></div>
+
+                <!-- Причина аварии: единственный состоянии-зависимый элемент
+                     правой панели. Состав блоков при переходах не меняется. -->
+                <div id="fault-banner" class="fault-banner is-hidden"
+                     role="alert" aria-live="assertive"></div>
+
                 <section id="stats-summary" class="stats-summary ui-collapse" data-ui-block="cycle-stats">
                     <div class="stats-summary-bar" data-return-state="available">
                         <div class="accordion-header stats-summary-header" aria-label="Выбранная партия">
@@ -205,6 +222,7 @@
                     <div id="batches-view" class="batches-view">
                         <div id="batch-create" class="batch-create">
                             <div><input id="batch-id-input" maxlength="50" aria-label="ID партии, необязательно" placeholder="ID или оставить пустым"><button id="batch-open" class="btn btn-sm btn-ok" aria-label="Открыть партию"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+                            <div><label class="batch-returned-toggle" for="batch-returned-input"><input id="batch-returned-input" type="checkbox"><span>ПАРТИЯ ВОЗВРАЩЕНА</span></label></div>
                         </div>
                         <div id="batch-list" class="batch-list"></div>
                     </div>
@@ -328,6 +346,7 @@
         <section class="archive-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="archive-settings-title">
             <div class="archive-settings-head">
                 <h2 id="archive-settings-title">АРХИВ ПАРТИЙ</h2>
+                <button id="archive-settings-close" class="btn btn-icon archive-settings-close" type="button" aria-label="Закрыть">&times;</button>
             </div>
             <div class="archive-settings-body">
                 <div class="archive-settings-row archive-settings-path-row">
@@ -385,6 +404,7 @@
                 </div>
                 <div class="yolo-mark-header-actions">
                     <button id="yolo-toggle-detections" class="btn btn-sm yolo-tool-btn" type="button" disabled>МОДЕЛЬ: ПОКАЗАНА</button>
+                    <button id="yolo-mark-close" class="btn btn-icon yolo-close-btn" type="button" aria-label="Закрыть">&times;</button>
                 </div>
             </div>
 
@@ -431,6 +451,7 @@
                 <div class="yolo-mark-title-group">
                     <h2 id="yolo-export-title" class="yolo-mark-title">ОЧЕРЕДЬ КАДРОВ ДЛЯ РАЗМЕТЧИКА YOLO</h2>
                 </div>
+                <button id="yolo-export-close" class="btn btn-icon yolo-close-btn" type="button" aria-label="Закрыть">&times;</button>
             </div>
             <div class="yolo-export-body">
                 <div class="yolo-export-stats">
@@ -466,10 +487,16 @@
                     <h2 id="operator-modal-title" class="operator-title">ВХОД В СИСТЕМУ</h2>
                     <span id="operator-modal-subtitle" class="operator-subtitle">Введите своё ФИО или выберите пользователя для текущей партии</span>
                 </div>
+                <button id="operator-modal-close" class="btn btn-icon operator-close-btn is-hidden" type="button" aria-label="Закрыть">
+                    <svg class="operator-cross-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M4 4l8 8M12 4l-8 8"></path>
+                    </svg>
+                </button>
             </div>
             <form id="operator-form" class="operator-body" autocomplete="off">
                 <div class="operator-field">
-                    <input id="operator-fio-input" class="operator-input" type="text" maxlength="120" aria-label="ФИО оператора"
+                    <label for="operator-fio-input" class="operator-label">ФИО ОПЕРАТОРА</label>
+                    <input id="operator-fio-input" class="operator-input" type="text" maxlength="120"
                            autocomplete="off" spellcheck="false"
                            placeholder="Например: Иванов Иван Иванович">
                 </div>
@@ -493,58 +520,19 @@
         </section>
     </div>
 
-    <!-- BATCH CLOSE CONFIRM MODAL -->
-    <div id="batch-close-modal" class="batch-close-modal is-hidden" data-ui-block="batch-close">
-        <div id="batch-close-backdrop" class="batch-close-backdrop"></div>
-        <section class="batch-close-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-close-title" aria-describedby="batch-close-text">
-            <div class="batch-close-head">
-                <div class="batch-close-head-titles">
-                    <h2 id="batch-close-title" class="batch-close-title">ЗАКРЫТИЕ ПАРТИИ</h2>
-                    <span class="batch-close-subtitle">Партия&nbsp;<span id="batch-close-name">—</span></span>
-                </div>
-            </div>
-            <div class="batch-close-body">
-                <p id="batch-close-text" class="batch-close-text">Закрыть партию? После закрытия продолжить её будет нельзя.</p>
-                <div class="batch-close-stats" aria-label="Статистика партии">
-                    <div class="batch-close-stat">
-                        <span class="batch-close-stat-label">Всего</span>
-                        <span id="batch-close-total" class="batch-close-stat-value">0</span>
-                    </div>
-                    <div class="batch-close-stat is-good">
-                        <span class="batch-close-stat-label">Годные</span>
-                        <span id="batch-close-good" class="batch-close-stat-value">0</span>
-                    </div>
-                    <div class="batch-close-stat is-bad">
-                        <span class="batch-close-stat-label">Брак</span>
-                        <span id="batch-close-bad" class="batch-close-stat-value">0</span>
-                    </div>
-                    <div class="batch-close-stat is-cleanup">
-                        <span class="batch-close-stat-label">Зачистка</span>
-                        <span id="batch-close-cleanup" class="batch-close-stat-value">0</span>
-                    </div>
-                </div>
-                <p id="batch-close-note" class="batch-close-note">Партия будет завершена, упакована в архив и отправлена аналитику.</p>
-            </div>
-            <div class="batch-close-actions">
-                <button id="batch-close-confirm" class="btn btn-sm btn-bad" type="button">ЗАКРЫТЬ ПАРТИЮ</button>
-                <button id="batch-close-cancel" class="btn btn-sm" type="button">ОТМЕНА</button>
-            </div>
-        </section>
-    </div>
-
-    <script src="/static/js/core.js?v=76"></script>
+    <script src="/static/js/core.js?v=74"></script>
     <script src="/static/js/boot.js?v=35"></script>
-    <script src="/static/js/diagnostics.js?v=62"></script>
-    <script src="/static/js/status.js?v=81"></script>
-    <script src="/static/js/controls.js?v=65"></script>
-    <script src="/static/js/thresholds.js?v=35"></script>
-    <script src="/static/js/cameras.js?v=52"></script>
-    <script src="/static/js/jog.js?v=47"></script>
-    <script src="/static/js/history.js?v=42"></script>
-    <script src="/static/js/archive.js?v=9"></script>
-    <script src="/static/js/operator.js?v=9"></script>
-    <script src="/static/js/batches.js?v=37"></script>
-    <script src="/static/js/yolo-feedback.js?v=11"></script>
-    <script src="/static/js/bootstrap.js?v=46"></script>
+    <script src="/static/js/diagnostics.js?v=61"></script>
+    <script src="/static/js/status.js?v=79"></script>
+    <script src="/static/js/controls.js?v=64"></script>
+    <script src="/static/js/thresholds.js?v=30"></script>
+    <script src="/static/js/cameras.js?v=51"></script>
+    <script src="/static/js/jog.js?v=46"></script>
+    <script src="/static/js/history.js?v=41"></script>
+    <script src="/static/js/archive.js?v=7"></script>
+    <script src="/static/js/operator.js?v=8"></script>
+    <script src="/static/js/batches.js?v=34"></script>
+    <script src="/static/js/yolo-feedback.js?v=10"></script>
+    <script src="/static/js/bootstrap.js?v=45"></script>
 </body>
 </html>

@@ -146,6 +146,7 @@ function setupSelectedFrameAnalysis() {
         if (els.jogPanel) {
             els.jogPanel.querySelectorAll('.jog-hold-btn').forEach(b => { b.disabled = true; });
         }
+        clearControlError();
         try {
             if (state.selectedAnalysisActive) {
                 await apiPost('/api/diagnostics/selected/release', true);

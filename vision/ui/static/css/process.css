@@ -3,7 +3,7 @@
 .process-line-panel {
     flex: 0 0 auto;
     background: var(--panel-raised);
-    border: none;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     padding: 8px 14px 9px;
     min-height: 78px;
@@ -19,7 +19,7 @@
     position: relative;
     padding: 3px;
     background: var(--bg-2);
-    border: none;
+    border: 1px solid var(--border);
     border-radius: 4px;
 }
 .production-line-cells {
@@ -41,7 +41,7 @@
     place-items: center;
     overflow: hidden;
     font: 700 11px var(--font-mono);
-    border: none;
+    border: 1px solid var(--border-strong);
     background: rgba(7, 11, 15, .72);
     border-radius: 2px;
     position: relative;
@@ -52,22 +52,19 @@
     grid-template-columns: repeat(9, minmax(0, 1fr));
     min-width: 0;
     gap: 3px;
-    /* Labels aligned with the nine cells: the conveyor track has 3px
-       padding, so the labels grid is inset by the same 3px — otherwise
-       label centres drift against the aperture centres. */
-    margin: 3px 3px 0;
+    /* Labels aligned with the nine cells. */
+    margin: 3px 0 0;
 }
 .line-position-labels span {
     overflow: hidden;
     color: var(--text-muted);
-    font: 600 10px var(--font-ui);
+    font: 600 8px var(--font-ui);
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 .line-position-labels .stage-position {
     color: var(--text-dim);
-    font-size: 10px;
     font-weight: 700;
 }
 
@@ -79,7 +76,7 @@
        Опущен ниже — прижат к низу колонки, пустое пространство
        заполняет блок порогов. */
     background: var(--panel);
-    border: none;
+    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     padding: 7px 8px 8px;
     min-height: 0;
@@ -97,7 +94,7 @@
 .jog-panel-embedded .jog-dpad {
     padding: 5px 6px;
     background: var(--bg-1);
-    border: none;
+    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
 }
 .jog-panel-embedded .jog-hold-btn {
@@ -108,6 +105,29 @@
 .jog-panel-embedded .jog-hold-arrow {
     width: 24px;
     height: 24px;
+}
+
+.control-error {
+    margin: 4px 0;
+    padding: 5px 8px;
+    color: var(--bad);
+    background: var(--bad-bg);
+    border: 1px solid var(--bad);
+    border-radius: var(--radius-sm);
+    font: 700 10px var(--font-ui);
+}
+
+/* Причина аварии — постоянный баннер вверху правой панели: панель не
+   меняет состав при переходах состояний, а собственный элемент не
+   конфликтует с сообщениями об ошибках команд (#control-error). */
+.fault-banner {
+    margin: 4px 0;
+    padding: 5px 8px;
+    color: var(--bad);
+    background: var(--bad-bg);
+    border: 1px solid var(--bad);
+    border-radius: var(--radius-sm);
+    font: 700 10px var(--font-ui);
 }
 
 /* Кнопка «ЗАКРЫТЬ» на экране ошибки загрузки — .btn.btn-bad;
@@ -170,8 +190,8 @@
 .line-token-piece {
     position: absolute;
     z-index: 1;
-    top: 3px;
-    height: 26px;
+    top: 5px;
+    height: 22px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -180,7 +200,7 @@
     border-radius: 2px;
     background: #66737e;
     color: rgba(8, 13, 17, .86);
-    font: 800 11px var(--font-ui);
+    font: 800 9px var(--font-ui);
     line-height: 1;
     box-shadow: inset 0 1px rgba(255,255,255,.13), 0 1px 2px rgba(0,0,0,.35);
     transition: left var(--move-duration, 630ms) cubic-bezier(.25,.1,.25,1),

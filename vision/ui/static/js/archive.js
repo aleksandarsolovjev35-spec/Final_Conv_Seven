@@ -136,9 +136,6 @@ async function saveArchiveSettings() {
     archiveSettingsDirty = false;
     renderArchiveSettings(result.archive);
     setArchiveSettingsStatus('Сохранено');
-    // Папка партий изменилась: сразу подтягиваем список из новой папки,
-    // не дожидаясь перезапуска или следующего ручного обновления.
-    if (typeof refreshBatches === 'function') refreshBatches();
     if (els.archiveSettingsSave) els.archiveSettingsSave.disabled = false;
     updateArchiveButton();
 }
@@ -160,6 +157,7 @@ async function openArchiveSettings() {
 function setupArchiveSettings() {
     if (!els.archiveSettingsOpen) return;
     els.archiveSettingsOpen.addEventListener('click', openArchiveSettings);
+    els.archiveSettingsClose?.addEventListener('click', closeArchiveSettings);
     els.archiveSettingsCancel?.addEventListener('click', closeArchiveSettings);
     els.archiveSettingsBackdrop?.addEventListener('click', closeArchiveSettings);
     els.archivePickFolder?.addEventListener('click', chooseArchiveFolder);

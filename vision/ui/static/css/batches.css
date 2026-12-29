@@ -86,7 +86,7 @@
 .thresholds-view { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 5px; }
 [hidden] { display: none !important; }
 .batches-view { min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 2px; color: var(--text, #e8edf2); }
-.batch-create { display: grid; gap: 6px; padding: 9px; border: none; border-radius: 8px; }
+.batch-create { display: grid; gap: 6px; padding: 9px; margin-right: 13px; border: 1px solid var(--border, #35404c); border-radius: 8px; }
 .batch-create > div { display: flex; align-items: center; gap: 7px; }
 .batch-create input {
     min-width: 0;
@@ -94,9 +94,36 @@
     flex: 1 1 auto;
     padding: 4px 8px;
     color: inherit;
-    background: var(--bg-0);
-    border: none;
+    background: #111820;
+    border: 1px solid #394653;
     border-radius: 5px;
+}
+.batch-returned-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--text-muted, #69747c);
+    font-size: var(--fs-sm, 11px);
+    letter-spacing: 0.6px;
+    user-select: none;
+}
+.batch-create .batch-returned-toggle input {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+    padding: 0;
+    background: none;
+    border: 0;
+}
+.batch-returned-toggle input,
+.batch-card-returned input {
+    accent-color: var(--accent, #4da3ff);
+    margin: 0;
+    cursor: pointer;
+}
+.batch-returned-toggle input:checked + span {
+    color: var(--accent, #4da3ff);
 }
 .batch-card-returned {
     flex: 0 0 auto;
@@ -110,66 +137,43 @@
     letter-spacing: 0.6px;
     user-select: none;
 }
-/* Галочка «ВОЗВРАЩЕНА» — кастомная, в стиле полей ввода программы:
-   тёмная подложка, тонкая рамка, галочка фирменным акцентом. Нативный
-   браузерный квадратик на тёмной теме выглядит чужеродно. */
 .batch-card-returned input {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    flex: 0 0 auto;
-    margin: 0;
-    background: #111820;
-    border: none;
-    border-radius: var(--radius-sm, 3px);
-    cursor: pointer;
-    transition: border-color .15s ease, background-color .15s ease;
-}
-.batch-card-returned input:hover:not(:disabled) {
-    border-color: var(--accent, #7899a5);
-}
-.batch-card-returned input:checked {
-    border-color: var(--accent, #7899a5);
-    background-color: var(--accent-glow, rgba(120, 153, 165, 0.12));
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.4 6.6 4.9 9.1 9.6 3.4' fill='none' stroke='%237899a5' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: 10px 10px;
-}
-.batch-card-returned input:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--accent-glow, rgba(120, 153, 165, 0.12));
-}
-.batch-card-returned input:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+    width: 12px;
+    height: 12px;
 }
 .batch-card-returned input:checked + span {
-    color: var(--accent, #7899a5);
+    color: var(--accent, #4da3ff);
 }
 .batch-list {
     min-height: 0;
     flex: 1;
     overflow-y: auto;
-    /* Ползунок не показываем и место под него не резервируем: карточки
-       на всю ширину, список листается только колесом/тачпадом. */
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+    /* Reserve the scrollbar lane before overflow appears so expanding a
+       card cannot squeeze the cards or shift the panel width. */
+    scrollbar-gutter: stable;
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 2px 3px 2px 0;
     overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
 }
-.batch-list::-webkit-scrollbar { display: none; }
+.batch-list::-webkit-scrollbar { width: 5px; }
+.batch-list::-webkit-scrollbar-track { background: transparent; }
+.batch-list::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 4px;
+    border: 1px solid var(--panel);
+}
+.batch-list::-webkit-scrollbar-thumb:hover { background: var(--accent); }
 .batch-card {
     flex: 0 0 auto;
     cursor: pointer;
     display: grid;
     gap: 9px;
     padding: 9px;
-    border: none;
+    border: 1px solid var(--border, #303b44);
     border-radius: var(--radius-lg, 5px);
     background: var(--panel-raised, #1c252d);
     transition:
@@ -234,9 +238,9 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border: none;
+    border: 1px solid var(--border, #303b44);
     border-radius: var(--radius, 4px);
-    background: rgba(255, 255, 255, 0.05);
+    background: transparent;
     color: var(--text-muted, #69747c);
     font-size: var(--fs-sm, 11px);
     line-height: 1;
@@ -264,7 +268,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     padding-left: 9px;
-    color: var(--text, #9aa5ad);
+    color: var(--text, #e0e5e9);
     font-size: var(--fs-md, 13px);
     font-weight: 800;
     letter-spacing: .03em;
@@ -275,7 +279,7 @@
     align-items: center;
     gap: 5px;
     padding: 2px 8px;
-    border: none;
+    border: 1px solid var(--border, #303b44);
     border-radius: 999px;
     color: var(--text-muted, #69747c);
     font-size: var(--fs-xs, 9px);
@@ -298,7 +302,7 @@
     display: grid;
     gap: 5px;
     min-width: 0;
-    border-left: none;
+    border-left: 2px solid var(--border-strong, #44515c);
     padding-left: 8px;
 }
 .batch-card-heading {
@@ -327,7 +331,7 @@
     gap: 2px;
     justify-items: center;
     padding: 5px 4px;
-    border: none;
+    border: 1px solid var(--border, #303b44);
     border-radius: var(--radius, 4px);
     background: var(--bg-2, #182027);
 }
@@ -377,14 +381,14 @@
     padding: 4px 0;
 }
 .batch-card-op + .batch-card-op {
-    border-top: none;
+    border-top: 1px dashed var(--border, #303b44);
 }
 .batch-card-op-name {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
-    color: var(--text, #9aa5ad);
+    color: var(--text, #e0e5e9);
     font-size: var(--fs-sm, 11px);
     font-weight: 700;
 }
@@ -402,7 +406,7 @@
     display: inline-block;
     min-width: 2.5ch;
     text-align: right;
-    color: var(--text, #9aa5ad);
+    color: var(--text, #e0e5e9);
     font-size: var(--fs-sm, 11px);
     font-weight: 800;
 }
@@ -410,7 +414,7 @@
     display: flex;
     gap: 6px;
     padding-top: 2px;
-    border-top: none;
+    border-top: 1px solid var(--border, #303b44);
 }
 .batch-card-meta { color: var(--text-muted, #69747c); font-size: var(--fs-sm, 11px); }
 .batch-create .btn,
@@ -433,8 +437,8 @@
     min-width: 0;
     margin: 2px 0 4px;
     padding: 4px 2px;
-    border-top: none;
-    border-bottom: none;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
 }
 #active-batch-name {
     flex: 1 1 auto;
@@ -480,9 +484,20 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    /* Без обводки: название партии — просто текст, а не поле ввода. */
-    border: none;
-    transition: background-color 380ms cubic-bezier(0.22, 0.9, 0.28, 1);
+    transition:
+        border-color 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        background-color 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
+        box-shadow 380ms cubic-bezier(0.22, 0.9, 0.28, 1);
+}
+.stats-summary-bar[data-return-state="locked"] .stats-summary-header {
+    border-color: var(--ok, #72a37e);
+}
+.stats-summary-bar.is-morphing .stats-summary-header {
+    animation: nameFieldTakeover 460ms cubic-bezier(0.22, 0.9, 0.28, 1);
+}
+@keyframes nameFieldTakeover {
+    0%, 100% { box-shadow: none; }
+    38%      { box-shadow: inset 0 0 0 1px var(--ok, #72a37e); }
 }
 .stats-summary-header #active-batch-name {
     min-width: 0;
@@ -500,10 +515,10 @@
     height: auto;
     padding: 0;
     overflow: hidden;
-    border: none;
+    border: 1px solid var(--border, #303b44);
     border-radius: var(--radius, 4px);
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--text, #9aa5ad);
+    background: var(--panel, #182027);
+    color: var(--text, #e0e5e9);
     transform-origin: 50% 50%;
     transition:
         width 380ms cubic-bezier(0.22, 0.9, 0.28, 1),
@@ -537,6 +552,7 @@
     .stats-summary-header,
     .stats-back-btn,
     .stats-back-btn svg { transition-duration: 120ms; }
+    .stats-summary-bar.is-morphing .stats-summary-header { animation: none; }
     .stats-summary-bar[data-return-state="locked"] .stats-back-btn,
     .stats-summary-bar[data-return-state="locked"] .stats-back-btn svg { transform: none; }
 }
@@ -569,131 +585,3 @@
     #thresholds-panel[data-slot-mode="thresholds"] > .batches-view { transition-delay: 0s; }
 }
 @media (max-height: 800px) { .batches-view { gap: 6px; padding: 0 2px; } }
-
-/* ─── Модальное окно закрытия партии ──────────────────────────────── */
-/* Те же роли, что у окон оператора и архива: fixed-подложка, тёмный
-   диалог на var(--bg-1), шапка с крестиком и подвал действий. */
-
-.batch-close-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 900;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-.batch-close-modal.is-hidden { display: none !important; }
-.batch-close-backdrop {
-    position: absolute;
-    inset: 0;
-    background: rgba(8, 11, 14, 0.82);
-}
-.batch-close-dialog {
-    position: relative;
-    width: min(480px, 92vw);
-    max-height: 88vh;
-    display: flex;
-    flex-direction: column;
-    background: var(--panel);
-    border: none;
-    border-radius: var(--radius);
-    box-shadow: none;
-    overflow: hidden;
-}
-.batch-close-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 18px;
-    border-bottom: none;
-}
-.batch-close-head-titles {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-}
-.batch-close-title {
-    color: var(--bad);
-    font: 700 14px var(--font-ui);
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.batch-close-subtitle {
-    color: var(--text-dim);
-    font: 500 12px var(--font-ui);
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-}
-#batch-close-name {
-    color: var(--text);
-    font-weight: 700;
-}
-.batch-close-body {
-    display: grid;
-    gap: 12px;
-    padding: 16px 18px 18px;
-    overflow-y: auto;
-}
-.batch-close-text,
-.batch-close-note {
-    margin: 0;
-    color: var(--text-dim);
-    font: 500 12.5px var(--font-ui);
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-}
-.batch-close-note { color: var(--text-muted); }
-.batch-close-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
-}
-.batch-close-stat {
-    display: grid;
-    gap: 2px;
-    justify-items: center;
-    padding: 5px 4px;
-    border: none;
-    border-radius: var(--radius, 4px);
-    background: var(--bg-2, #182027);
-}
-.batch-close-stat-label {
-    color: var(--text-muted, #69747c);
-    font-size: var(--fs-xs, 9px);
-    font-weight: 800;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-}
-.batch-close-stat-value {
-    font-size: var(--fs-lg, 15px);
-    font-weight: 800;
-    line-height: 1;
-}
-.batch-close-stat.is-good {
-    border-color: rgba(114, 163, 126, .35);
-    background: var(--ok-bg, rgba(114, 163, 126, .10));
-}
-.batch-close-stat.is-good .batch-close-stat-value { color: var(--ok, #72a37e); }
-.batch-close-stat.is-bad {
-    border-color: rgba(201, 118, 118, .35);
-    background: var(--bad-bg, rgba(201, 118, 118, .10));
-}
-.batch-close-stat.is-bad .batch-close-stat-value { color: var(--bad, #c97676); }
-.batch-close-stat.is-cleanup {
-    border-color: rgba(193, 166, 106, .35);
-    background: var(--warn-bg, rgba(193, 166, 106, .10));
-}
-.batch-close-stat.is-cleanup .batch-close-stat-value { color: var(--warn, #c1a66a); }
-.batch-close-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 14px 18px 18px;
-    border-top: none;
-}

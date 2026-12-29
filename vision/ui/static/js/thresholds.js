@@ -1,5 +1,5 @@
 // thresholds.js — стабилизированная панель порогов
-// - исправлены гонки при быстром переключении камер
+// - исправлены гонки при быстром переключении камер и при drag ползунка
 'use strict';
 
 const THRESHOLD_EDITABLE_STATES = ['IDLE', 'STOPPED'];
@@ -11,6 +11,8 @@ let thresholdsBodyKey = null;
 let thresholdsDirty = false;
 let thresholdsCardIndex = 0;
 
+// Глобальные для drag — переживают перерисовку, легко отменяются
+let _threshDragState = null;
 let _threshFetchSeq = 0;
 
 function thresholdsEditableBase() {
@@ -101,6 +103,13 @@ function renderThresholdsPanel() {
     if (els.thresholdsPanel) els.thresholdsPanel.classList.toggle('is-locked', !editable);
     const key = `${thresholdsData.role}|${thresholdsData.revision}`;
     if (key !== thresholdsBodyKey) {
+        // Если был активный drag — прерываем, чтобы не держать ссылку на удалённый DOM
+        if (_threshDragState) {
+            try { _threshDragState.track.classList.remove('is-dragging'); } catch (_) {}
+            _threshDragState = null;
+            document.removeEventListener('mousemove', _onThreshMouseMove);
+            document.removeEventListener('mouseup', _onThreshMouseUp);
+        }
         thresholdsBodyKey = key;
         renderThresholdsBody();
     }
@@ -155,6 +164,23 @@ function setThresholdInputsEditable(editable) {
     els.thresholdsBody.querySelectorAll('input.thresholds-input').forEach(input => {
         input.disabled = !editable || input.dataset.readonly === 'true';
     });
+}
+
+function _clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function _onThreshMouseMove(e) {
+    if (!_threshDragState) return;
+    const {rows, track, thumb, startY, startTop, maxScroll, maxThumbTop} = _threshDragState;
+    const dy = e.clientY - startY;
+    const nt = _clamp(startTop + dy, 0, maxThumbTop);
+    thumb.style.top = nt + 'px';
+    if (maxThumbTop > 0 && maxScroll > 0) rows.scrollTop = (nt / maxThumbTop) * maxScroll;
+}
+function _onThreshMouseUp() {
+    if (!_threshDragState) return;
+    try { _threshDragState.track.classList.remove('is-dragging'); } catch (_) {}
+    _threshDragState = null;
+    document.removeEventListener('mousemove', _onThreshMouseMove);
+    document.removeEventListener('mouseup', _onThreshMouseUp);
 }
 
 function renderThresholdsBody() {
@@ -245,6 +271,14 @@ function renderThresholdsBody() {
         rows.className = 'thresholds-rows';
         for (const param of group.params || []) rows.appendChild(buildThresholdItem(param));
         cardBody.appendChild(rows);
+        const track = document.createElement('div');
+        track.className = 'thresholds-scroll-track thresholds-card-scroll-track';
+        track.setAttribute('aria-label', 'Прокрутка карточки правил');
+        track.tabIndex = 0;
+        const thumb = document.createElement('div');
+        thumb.className = 'thresholds-scroll-thumb';
+        track.appendChild(thumb);
+        cardBody.appendChild(track);
         card.appendChild(cardBody);
         cards.appendChild(card);
     });
@@ -274,72 +308,90 @@ function renderThresholdsBody() {
                 tab.style.flexBasis = '';
             }
         });
-        // Переход на другое правило: его список сразу в самом верху,
-        // без плавной докрутки и без памяти о прежней позиции.
-        const activeRows = cards.querySelector('.thresholds-card.is-active .thresholds-rows');
-        if (activeRows) {
-            if (typeof activeRows._thresholdsResetScroll === 'function') activeRows._thresholdsResetScroll();
-            else activeRows.scrollTop = 0;
-        }
         thresholdsSyncScroll();
         thresholdsScrollActiveTabIntoView();
         requestAnimationFrame(() => { thresholdsSyncScroll(); thresholdsScrollActiveTabIntoView(); });
     };
 
-    cards.querySelectorAll('.thresholds-rows').forEach(rows => {
-        // Плавная и точная прокрутка колесом: само колесо лишь сдвигает
-        // целевую позицию, а requestAnimationFrame доводит scrollTop
-        // до неё с затуханием и останавливается точно в цели. Нативный
-        // мгновенный шаг не применяется (preventDefault), поэтому нет
-        // ни рывка на каждый щелчок, ни инерционного перелёта за край.
-        // Накопление в цель идёт от уже заданной цели, а не от текущего
-        // положения, — быстрые повторы колеса не теряют ход.
-        let wheelTarget = null;
-        let wheelRaf = null;
-        // Мгновенный сброс в самый верх: отменяет незавершённую доводку
-        // колеса (иначе анимация после переключения утянула бы список
-        // обратно вниз) и ставит позицию в ноль.
-        rows._thresholdsResetScroll = () => {
-            if (wheelRaf !== null) cancelAnimationFrame(wheelRaf);
-            wheelRaf = null;
-            wheelTarget = null;
-            rows.scrollTop = 0;
-        };
-        const stepWheel = () => {
-            wheelRaf = null;
-            if (!rows.isConnected || wheelTarget === null) return;
-            const maxScroll = Math.max(0, rows.scrollHeight - rows.clientHeight);
-            const target = Math.min(maxScroll, Math.max(0, wheelTarget));
-            const diff = target - rows.scrollTop;
-            if (Math.abs(diff) <= 0.5) {
-                rows.scrollTop = target; // точная остановка в цели
-                wheelTarget = null;
-                return;
-            }
-            rows.scrollTop = rows.scrollTop + diff * 0.22;
-            wheelRaf = requestAnimationFrame(stepWheel);
-        };
-        rows.addEventListener('wheel', (e) => {
-            if (e.ctrlKey) return; // пинч-зум — не событие прокрутки
+    cards.querySelectorAll('.thresholds-card').forEach(card => {
+        const rows = card.querySelector('.thresholds-rows');
+        const track = card.querySelector('.thresholds-scroll-track');
+        const thumb = track ? track.querySelector('.thresholds-scroll-thumb') : null;
+        if (!rows || !track || !thumb) return;
+        rows.addEventListener('scroll', () => thresholdsSyncCard(rows, track, thumb));
+        track.addEventListener('mousedown', (e) => {
+            if (e.target === thumb) return;
+            if (track.classList.contains('is-idle')) return;
+            const rect = track.getBoundingClientRect();
             const maxScroll = Math.max(0, rows.scrollHeight - rows.clientHeight);
             if (maxScroll <= 0) return;
+            const trackH = track.clientHeight;
+            const thumbH = thumb.offsetHeight || 22;
+            const maxThumbTop = Math.max(0, trackH - thumbH);
+            const clickY = e.clientY - rect.top;
+            const desiredTop = _clamp(clickY - thumbH / 2, 0, maxThumbTop);
+            thumb.style.top = desiredTop + 'px';
+            rows.scrollTop = maxThumbTop > 0 ? (desiredTop / maxThumbTop) * maxScroll : 0;
+        });
+        thumb.addEventListener('mousedown', (e) => {
+            if (track.classList.contains('is-idle')) return;
+            e.preventDefault(); e.stopPropagation();
+            const trackH = track.clientHeight;
+            const thumbH = thumb.offsetHeight || 22;
+            const maxScroll = Math.max(0, rows.scrollHeight - rows.clientHeight);
+            const maxThumbTop = Math.max(0, trackH - thumbH);
+            const currentTop = parseFloat(thumb.style.top) || 0;
+            // если был предыдущий drag — отменяем
+            if (_threshDragState) {
+                try { _threshDragState.track.classList.remove('is-dragging'); } catch (_) {}
+                document.removeEventListener('mousemove', _onThreshMouseMove);
+                document.removeEventListener('mouseup', _onThreshMouseUp);
+            }
+            _threshDragState = {rows, track, thumb, startY: e.clientY, startTop: currentTop, maxScroll, maxThumbTop};
+            track.classList.add('is-dragging');
+            document.addEventListener('mousemove', _onThreshMouseMove);
+            document.addEventListener('mouseup', _onThreshMouseUp);
+        });
+        track.addEventListener('wheel', (e) => {
+            if (track.classList.contains('is-idle')) return;
             e.preventDefault();
-            // deltaMode: 0 — пиксели, 1 — строки (~высота строки текста),
-            // 2 — страницы (вся видимая высота списка).
-            const unit = e.deltaMode === 1 ? 36 : e.deltaMode === 2 ? rows.clientHeight : 1;
-            const from = wheelTarget !== null ? wheelTarget : rows.scrollTop;
-            wheelTarget = Math.min(maxScroll, Math.max(0, from + e.deltaY * unit));
-            if (wheelRaf === null) wheelRaf = requestAnimationFrame(stepWheel);
+            rows.scrollTop += e.deltaY;
         }, {passive: false});
     });
 
     updateCardVisibility();
 }
 
+function thresholdsSyncCard(rows, track, thumb) {
+    if (!rows || !track || !thumb) return;
+    if (!thumb) thumb = track.querySelector('.thresholds-scroll-thumb');
+    if (!thumb) return;
+    const maxScroll = Math.max(0, rows.scrollHeight - rows.clientHeight);
+    if (maxScroll <= 0) {
+        track.classList.add('is-idle');
+        thumb.style.top = '0px';
+        if (rows.scrollTop) rows.scrollTop = 0;
+        return;
+    }
+    track.classList.remove('is-idle');
+    const trackH = track.clientHeight || 56;
+    const ratio = rows.clientHeight / Math.max(1, rows.scrollHeight);
+    const thumbH = Math.max(22, Math.min(Math.round(trackH * 0.6), Math.round(trackH * ratio)));
+    const maxThumbTop = Math.max(0, trackH - thumbH);
+    const top = maxScroll > 0 ? (rows.scrollTop / maxScroll) * maxThumbTop : 0;
+    thumb.style.height = thumbH + 'px';
+    thumb.style.top = top + 'px';
+}
+
 function thresholdsSyncScroll() {
-    // Видимого ползунка у порогов больше нет: список крутится колесом
-    // мыши. Функция оставлена пустой, чтобы не ломать вызовы
-    // (updateThresholdsPanel, boot.js).
+    const body = els.thresholdsBody;
+    if (!body) return;
+    const card = body.querySelector('.thresholds-card.is-active');
+    if (!card) return;
+    const rows = card.querySelector('.thresholds-rows');
+    const track = card.querySelector('.thresholds-scroll-track');
+    const thumb = track ? track.querySelector('.thresholds-scroll-thumb') : null;
+    thresholdsSyncCard(rows, track, thumb);
 }
 
 function thresholdsScrollActiveTabIntoView() {

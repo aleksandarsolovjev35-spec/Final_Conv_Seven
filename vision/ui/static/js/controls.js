@@ -377,6 +377,7 @@ async function submitControl(path) {
         );
     }
     try {
+        clearControlError();
         result = await apiPost(path, true);
         return result;
     } finally {
@@ -548,6 +549,7 @@ function setupButtons() {
     if (els.splashExit) {
         els.splashExit.addEventListener('click', async () => {
             els.splashExit.disabled = true;
+            clearControlError();
             const result = await apiPost('/api/exit', true);
             if (!result) els.splashExit.disabled = false;
         });

@@ -167,6 +167,7 @@ async function setViewMode(newMode) {
     const oldMode = state.mode;
     state.modePending = true;
     updateViewModeControls();
+    clearControlError();
     try {
         const result = await apiPost(`/api/mode/${newMode}`, true);
         if (!result) { applyModeUI(oldMode); return; }
@@ -321,6 +322,7 @@ async function selectCamera(role) {
         if (els.analyzeSelectedFrame) els.analyzeSelectedFrame.disabled = true;
         if (typeof updateThresholdsPanel === 'function') updateThresholdsPanel();
         updateViewModeControls();
+        clearControlError();
 
         let released = null;
         try {
