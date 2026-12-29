@@ -13,7 +13,6 @@ from domain.defect_rules import (
     TopGlassRule,
     TopGlassOnContactsRule,
     TopPlatformOverlapRule,
-    TopRingSnakeRule,
 )
 
 
@@ -48,7 +47,6 @@ class DecisionEngine:
             TopGlassRule(thresholds),
             TopGlassOnContactsRule(thresholds),
             TopPlatformOverlapRule(thresholds),
-            TopRingSnakeRule(thresholds),
         ]
 
         self.rules: list = [
