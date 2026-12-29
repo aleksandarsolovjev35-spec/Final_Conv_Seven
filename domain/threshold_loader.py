@@ -23,6 +23,7 @@ RULE_GROUPS = (
     ("top_platform", "ПЛАТФОРМА СВЕРХУ", ("top_platform_",)),
     ("top_sinks", "РАКОВИНЫ КОРПУСА", ("top_sinks_",)),
     ("top_glass", "СТЕКЛО СВЕРХУ", ("top_glass_",)),
+    ("top_ring_snake", "ЗМЕЙКА ПО ОБОДКУ", ("top_ring_snake_",)),
 )
 _RULE_GROUPS_SORTED = tuple(sorted(RULE_GROUPS, key=lambda g: -max(len(p) for p in g[2])))
 _RULE_GROUP_INDEX = {rule_id: i for i, (rule_id, _, _) in enumerate(RULE_GROUPS)}
@@ -90,6 +91,14 @@ PARAM_LABELS = {
     "top_glass_case_min_confidence": "Мин. уверенность внешней области корпуса",
     "top_glass_case_central_min_confidence": "Мин. уверенность центральной области корпуса",
     "top_glass_pin_min_confidence": "Мин. уверенность штифтов",
+    "top_ring_snake_case_min_confidence": "Мин. уверенность внешней области корпуса",
+    "top_ring_snake_case_central_min_confidence": "Мин. уверенность центральной области корпуса",
+    "top_ring_snake_rim_depth_px": "Глубина зоны ободка, px",
+    "top_ring_snake_margin_outer_px": "Внешний отступ ободка, px",
+    "top_ring_snake_margin_inner_px": "Внутренний отступ ободка, px",
+    "top_ring_snake_corner_trim_ratio": "Обрезка углов, доля стороны",
+    "top_ring_snake_p95_dy_threshold": "Порог p95 поперечного градиента",
+    "top_ring_snake_p95_groove_threshold": "Порог p95 канавки",
 }
 SUFFIX_LABELS = {
     "min_confidence": "Мин. уверенность", "expected_count": "Ожидаемое количество, шт.",
@@ -284,6 +293,15 @@ def _param_meta(key, value):
     elif key.endswith(("false_positive_max_count", "excess_component_min_px", "overlap_min_px", "area_absolute_min")):
         meta.update({"step": 1, "min": 0 if key.endswith("area_absolute_min") else 1 if "min_px" in key else 0})
     elif key.endswith("min_confidence"):
+        meta.update({"step": 0.01, "min": 0, "max": 1})
+    elif key in {
+        "top_ring_snake_rim_depth_px",
+        "top_ring_snake_margin_outer_px",
+        "top_ring_snake_margin_inner_px",
+    }:
+        # Геометрия ободка задаётся целыми пикселями, как и в правиле.
+        meta.update({"step": 1, "min": 0})
+    elif key == "top_ring_snake_corner_trim_ratio":
         meta.update({"step": 0.01, "min": 0, "max": 1})
     elif key.endswith(("center_zone_ratio", "inlier_ratio", "inner_ratio")):
         meta.update({"step": 0.01, "min": 0.01, "max": 1})
