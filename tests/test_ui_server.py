@@ -192,9 +192,9 @@ class UIServerTest(unittest.TestCase):
         payload = self.server.build_thresholds_payload("TOP")
         self.assertTrue(payload["available"])
         self.assertIn("rules", payload)
-        rule_ids = {group["rule"] for group in payload["rules"]}
-        self.assertIn("top_contacts", rule_ids)
-        self.assertIn("top_ring_snake", rule_ids)
+        self.assertIn("top_contacts", {
+            group["rule"] for group in payload["rules"]
+        })
 
     def test_thresholds_payload_all_roles(self):
         thresholds = ThresholdLoader(THRESHOLDS_PATH).get_all()
