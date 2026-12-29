@@ -243,6 +243,13 @@ class ThresholdMetaTest(unittest.TestCase):
         meta = _param_meta("top_platform_overlap_margin_px", 5)
         self.assertIn("отступ", meta["label"])
 
+    def test_ring_snake_geometry_meta(self):
+        self.assertEqual(
+            _param_meta("top_ring_snake_rim_depth_px", 34)["step"], 1,
+        )
+        meta = _param_meta("top_ring_snake_corner_trim_ratio", 0.08)
+        self.assertEqual((meta["min"], meta["max"], meta["step"]), (0, 1, 0.01))
+
 
 class DescribeRoleParametersTest(unittest.TestCase):
     @classmethod
@@ -278,6 +285,37 @@ class DescribeRoleParametersTest(unittest.TestCase):
     def test_unknown_role_returns_other_group(self):
         groups = describe_role_parameters("UNKNOWN", self.data)
         self.assertEqual(groups, [])
+
+    def test_ring_snake_has_dedicated_card(self):
+        groups = describe_role_parameters("TOP", self.data)
+        card = next(
+            group for group in groups if group["rule"] == "top_ring_snake"
+        )
+        self.assertEqual(card["label"], "ЗМЕЙКА ПО ОБОДКУ")
+        self.assertEqual(
+            [param["key"] for param in card["params"]],
+            [
+                "top_ring_snake_case_min_confidence",
+                "top_ring_snake_case_central_min_confidence",
+                "top_ring_snake_rim_depth_px",
+                "top_ring_snake_margin_outer_px",
+                "top_ring_snake_margin_inner_px",
+                "top_ring_snake_corner_trim_ratio",
+                "top_ring_snake_p95_dy_threshold",
+                "top_ring_snake_p95_groove_threshold",
+            ],
+        )
+        self.assertTrue(
+            all(param["label"] != param["key"] for param in card["params"])
+        )
+        other_groups = [group for group in groups if group["rule"] == "other"]
+        self.assertFalse(
+            any(
+                param["key"].startswith("top_ring_snake_")
+                for group in other_groups
+                for param in group["params"]
+            )
+        )
 
 
 if __name__ == "__main__":
