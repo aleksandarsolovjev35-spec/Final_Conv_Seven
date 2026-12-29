@@ -30,7 +30,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: none;
+    border: 1px solid currentColor;
     border-radius: 3px;
     color: inherit;
     font: 800 10px/1 var(--font-ui);
@@ -53,7 +53,7 @@
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
-    border: none;
+    border: 1px solid var(--bg-1);
     border-radius: 999px;
     background: var(--warn);
     color: var(--bg-0);
@@ -81,7 +81,7 @@
 .yolo-modal-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(8, 11, 14, 0.82);
+    background: rgba(5, 8, 11, 0.86);
 }
 
 .yolo-mark-dialog {
@@ -90,10 +90,10 @@
     height: min(900px, 94vh);
     display: flex;
     flex-direction: column;
-    background: var(--panel);
-    border: none;
-    border-radius: var(--radius);
-    box-shadow: none;
+    background: var(--bg-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 22px 64px rgba(0, 0, 0, 0.68);
     overflow: hidden;
 }
 
@@ -103,9 +103,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 12px 18px;
-    border-bottom: none;
-    background: var(--panel-raised);
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-2);
 }
 
 .yolo-mark-title-group {
@@ -118,8 +118,8 @@
 
 .yolo-mark-title {
     color: var(--warn);
-    font: 700 14px var(--font-ui);
-    letter-spacing: 1px;
+    font: 700 12px var(--font-ui);
+    letter-spacing: 0.9px;
     text-transform: uppercase;
     white-space: nowrap;
     overflow: hidden;
@@ -129,7 +129,7 @@
 .yolo-mark-source-badge {
     padding: 3px 8px;
     border-radius: var(--radius-sm);
-    border: none;
+    border: 1px solid var(--border-strong);
     background: var(--bg-0);
     color: var(--text-dim);
     font: 700 10px var(--font-ui);
@@ -147,9 +147,7 @@
     gap: 8px;
 }
 
-/* Кнопка удаления кадра из очереди — .btn.btn-icon; акцент при
-   наведении инвертируется в красный, как у прочих крестов-удалений. */
-.yolo-delete-btn {
+.yolo-close-btn {
     --btn-color:  var(--text-dim);
     --btn-invert: var(--bad);
     --btn-focus:  var(--bad);
@@ -163,7 +161,7 @@
     align-items: center;
     gap: 8px;
     padding: 8px 14px;
-    border-bottom: none;
+    border-bottom: 1px solid var(--border);
     background: var(--bg-1);
     flex-wrap: wrap;
 }
@@ -190,9 +188,9 @@
     gap: 6px;
     height: 29px;
     padding: 0 11px;
-    border: none;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--bg-2);
     color: var(--text);
     font: 700 10px var(--font-ui);
     letter-spacing: 0.5px;
@@ -259,7 +257,7 @@
 .yolo-canvas-wrap {
     position: relative;
     background: #090c0f;
-    border: none;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
     overflow: hidden;
     box-shadow: var(--shadow-md);
@@ -318,7 +316,7 @@
     flex-wrap: wrap;
     align-content: flex-start;
     max-height: 88px;
-    border-top: none;
+    border-top: 1px solid var(--border);
     background: var(--bg-0);
     overflow-x: hidden;
     overflow-y: auto;
@@ -373,7 +371,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 9px 14px;
-    border-top: none;
+    border-top: 1px solid var(--border);
     background: var(--bg-2);
     flex-wrap: wrap;
 }
@@ -404,7 +402,7 @@
     height: 30px;
     padding: 4px 10px;
     background: var(--bg-0);
-    border: none;
+    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     color: var(--text);
     font: 600 11px var(--font-ui);
@@ -448,10 +446,10 @@
     max-height: 88vh;
     display: flex;
     flex-direction: column;
-    background: var(--panel);
-    border: none;
-    border-radius: var(--radius);
-    box-shadow: none;
+    background: var(--bg-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.62);
     overflow: hidden;
 }
 
@@ -491,7 +489,7 @@
     flex: 1 1 180px;
     padding: 8px 12px;
     background: var(--bg-2);
-    border: none;
+    border: 1px solid var(--border);
     border-radius: var(--radius);
     display: flex;
     align-items: baseline;
@@ -524,7 +522,7 @@
 .yolo-model-pill {
     padding: 4px 9px;
     border-radius: var(--radius-sm);
-    border: none;
+    border: 1px solid var(--border);
     background: var(--bg-0);
     color: var(--text-dim);
     font: 600 10px var(--font-ui);
@@ -547,7 +545,7 @@
     color: var(--text-muted);
     font: 600 11px var(--font-ui);
     background: var(--bg-0);
-    border: none;
+    border: 1px dashed var(--border);
     border-radius: var(--radius);
 }
 
@@ -558,7 +556,7 @@
     gap: 12px;
     padding: 7px 10px;
     background: var(--bg-2);
-    border: none;
+    border: 1px solid var(--border);
     border-radius: var(--radius);
 }
 
@@ -567,7 +565,7 @@
     height: 63px;
     object-fit: cover;
     border-radius: var(--radius-sm);
-    border: none;
+    border: 1px solid var(--border-strong);
     background: #090c0f;
     cursor: pointer;
 }
@@ -602,13 +600,13 @@
 
 .yolo-item-badge.pending {
     color: var(--warn);
-    border: none;
+    border: 1px solid var(--warn);
     background: var(--warn-bg);
 }
 
 .yolo-item-badge.exported {
     color: var(--ok);
-    border: none;
+    border: 1px solid var(--ok);
     background: var(--ok-bg);
 }
 
@@ -635,7 +633,7 @@
     justify-content: space-between;
     gap: 8px;
     padding: 10px 16px;
-    border-top: none;
+    border-top: 1px solid var(--border);
     background: var(--bg-2);
     flex-wrap: wrap;
 }

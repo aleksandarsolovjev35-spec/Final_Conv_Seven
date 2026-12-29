@@ -503,7 +503,7 @@ class BatchManagementApiTest(unittest.TestCase):
         response = self.client.post("/api/batches/open", json={})
         self.assertEqual(response.status_code, 409)
 
-    def test_open_batch_api_still_accepts_returned_flag(self):
+    def test_open_batch_with_returned_checkbox_persists_flag(self):
         response = self.client.post(
             "/api/batches/open",
             json={"batch_id": "ReturnedLot", "returned": True},
@@ -607,44 +607,22 @@ class BatchPanelStaticContractTest(unittest.TestCase):
         self.assertNotIn("создал:", batches_js)
         self.assertNotIn("batchOwnerName", batches_js)
 
-    def test_returned_checkbox_only_on_batch_card_and_metadata_example(self):
-        """Галочка «партию возвращали» осталась только в карточке партии:
-        в форме создания её больше нет, а пример метаданных по-прежнему
-        описывает поле ``returned`` для аналитика."""
+    def test_returned_checkbox_and_metadata_example(self):
+        """Галочка «партию возвращали» есть в форме создания и в карточках,
+        а пример метаданных описывает поле ``returned`` для аналитика."""
         index_html = (
             ROOT / "vision" / "ui" / "templates" / "index.html"
         ).read_text(encoding="utf-8")
-        create_block = index_html.split('id="batch-create"', 1)[1].split(
-            'id="batch-list"', 1
-        )[0]
-        self.assertNotIn("batch-returned-input", create_block)
-        self.assertNotIn("batch-returned-toggle", create_block)
-        self.assertNotIn("ПАРТИЯ ВОЗВРАЩЕНА", index_html)
-        self.assertNotIn('id="batch-returned-input"', index_html)
+        self.assertIn('id="batch-returned-input"', index_html)
+        self.assertIn("ПАРТИЯ ВОЗВРАЩЕНА", index_html)
 
         batches_js = (
             ROOT / "vision" / "ui" / "static" / "js" / "batches.js"
         ).read_text(encoding="utf-8")
         self.assertIn("batch-card-returned", batches_js)
-        self.assertNotIn("batch-returned-input", batches_js)
+        self.assertIn("batch-returned-input", batches_js)
         self.assertIn("/api/batches/returned", batches_js)
         self.assertIn("ВОЗВРАЩЕНА", batches_js)
-
-        batches_css = (
-            ROOT / "vision" / "ui" / "static" / "css" / "batches.css"
-        ).read_text(encoding="utf-8")
-        self.assertIn(".batch-card-returned", batches_css)
-        self.assertNotIn("batch-returned-toggle", batches_css)
-        # Квадратик галочки — кастомный в стиле программы, не нативный
-        # браузерный: без appearance:none и accent-color, с галочкой
-        # фирменным акцентом в :checked.
-        self.assertIn(".batch-card-returned input", batches_css)
-        self.assertIn("appearance: none", batches_css)
-        self.assertIn(
-            ".batch-card-returned input:checked", batches_css
-        )
-        self.assertIn("background-image: url(", batches_css)
-        self.assertNotIn("accent-color", batches_css)
 
         example = json.loads(
             (ROOT / "docs" / "batch_metadata_example.json").read_text(
@@ -657,72 +635,6 @@ class BatchPanelStaticContractTest(unittest.TestCase):
             self.assertIn(key, example)
         self.assertTrue(example["parts"])
         self.assertIn("category", example["parts"][0])
-
-    def test_batch_close_uses_styled_modal_instead_of_browser_confirm(self):
-        """Закрытие партии подтверждает модальное окно в стиле программы,
-        а не браузерный ``window.confirm()``."""
-        index_html = (
-            ROOT / "vision" / "ui" / "templates" / "index.html"
-        ).read_text(encoding="utf-8")
-        modal = index_html.split('id="batch-close-modal"', 1)[1].split(
-            '<script src=', 1
-        )[0]
-        self.assertIn('role="dialog"', modal)
-        self.assertIn('aria-modal="true"', modal)
-        self.assertIn("ЗАКРЫТИЕ ПАРТИИ", modal)
-        for element_id in (
-            "batch-close-backdrop",
-            "batch-close-name",
-            "batch-close-text",
-            "batch-close-note",
-            "batch-close-confirm",
-            "batch-close-cancel",
-        ):
-            self.assertIn(f'id="{element_id}"', modal)
-        self.assertIn('class="btn btn-sm btn-bad"', modal)
-        # Единственное закрытие окна — «ОТМЕНА» в подвале: дубля-крестика
-        # в шапке нет.
-        self.assertNotIn('id="batch-close-dismiss"', modal)
-        self.assertNotIn("batch-close-x", modal)
-
-        batches_js = (
-            ROOT / "vision" / "ui" / "static" / "js" / "batches.js"
-        ).read_text(encoding="utf-8")
-        self.assertNotIn("window.confirm(", batches_js)
-        self.assertIn("openBatchCloseModal(item)", batches_js)
-        self.assertIn("function closeBatchCloseModal()", batches_js)
-        self.assertIn(
-            "bind('batch-close-confirm', confirmBatchClose)", batches_js
-        )
-        self.assertIn(
-            "bind('batch-close-cancel', closeBatchCloseModal)", batches_js
-        )
-        self.assertIn(
-            "bind('batch-close-backdrop', closeBatchCloseModal)", batches_js
-        )
-        self.assertIn(
-            "batchRequest('/api/batches/close', {batch_id: batchId})",
-            batches_js,
-        )
-
-        bootstrap_js = (
-            ROOT / "vision" / "ui" / "static" / "js" / "bootstrap.js"
-        ).read_text(encoding="utf-8")
-        self.assertIn("isBatchCloseModalOpen", bootstrap_js)
-        self.assertIn("closeBatchCloseModal()", bootstrap_js)
-
-        batches_css = (
-            ROOT / "vision" / "ui" / "static" / "css" / "batches.css"
-        ).read_text(encoding="utf-8")
-        for selector in (
-            ".batch-close-modal",
-            ".batch-close-backdrop",
-            ".batch-close-dialog",
-            ".batch-close-actions",
-        ):
-            self.assertIn(selector, batches_css)
-        self.assertNotIn(".batch-close-x", batches_css)
-        self.assertNotIn("batch-close-dismiss", batches_js)
 
     def test_static_assets_are_served(self):
         server = UIServer()

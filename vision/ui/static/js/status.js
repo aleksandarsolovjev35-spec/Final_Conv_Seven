@@ -48,6 +48,7 @@ async function fetchStatus() {
     if (state.offline) {
         state.offline = false;
         els.main.classList.remove('ui-offline');
+        clearControlError();
     }
 
     if (status.frame_versions && typeof status.frame_versions === 'object') {
@@ -135,6 +136,7 @@ function markUiOffline() {
     mainBufferLoading = false;
     els.main.classList.add('ui-offline');
     updateProcessPhaseLabel('OFFLINE');
+    showControlError('Нет связи с backend. Все команды заблокированы.');
     releaseJogHoldBestEffort('backend offline');
     applyButtonsForState('OFFLINE', true, {});
     if (els.analyzeSelectedFrame) els.analyzeSelectedFrame.disabled = true;
@@ -429,8 +431,28 @@ function updateLineStatus(ls) {
     updateStateOverlay(ls);
     handleJogAutoToggle(lineState, ls.jog || null);
 
+    // Правая панель статична: при переходах состояний меняется только
+    // баннер причины аварии вверху колонки.
+    updateFaultBanner(ls);
+
     if (typeof updateThresholdsPanel === 'function') updateThresholdsPanel();
     if (typeof updateArchiveButton === 'function') updateArchiveButton();
+}
+
+// Причина аварии — постоянный баннер вверху правой панели. Отдельного
+// «лица АВАРИЯ» больше нет, а собственный элемент не конфликтует с
+// #control-error (ошибки команд) и не теряется при поллинге.
+function updateFaultBanner(ls) {
+    const banner = els.faultBanner;
+    if (!banner) return;
+    if (ls.state === 'FAULT') {
+        const reason = String(ls.fault_reason || '').trim() || 'Линия остановлена.';
+        setIfChanged(banner, `АВАРИЯ: ${reason}`);
+        banner.classList.remove('is-hidden');
+    } else {
+        banner.classList.add('is-hidden');
+        setIfChanged(banner, '');
+    }
 }
 
 // ─── Line cells ──────────────────────────────────────────────
@@ -598,7 +620,7 @@ function updateLineCells(lineParts, process = {}) {
     // Трафарет: корпус находится за стенкой. Для каждого окна создаётся
     // обрезанный фрагмент корпуса. Если в прорезь одновременно попадают два
     // корпуса, фрагменты обоих не рисуются — окно остаётся пустым.
-    const bodyWidth = rects[0].width * 0.92;
+    const bodyWidth = rects[0].width * 0.78;
     const visibleByCell = new Map();
     const visualTokens = [..._lineTokens.values(), ..._lineDepartingTokens];
     for (const token of visualTokens) {

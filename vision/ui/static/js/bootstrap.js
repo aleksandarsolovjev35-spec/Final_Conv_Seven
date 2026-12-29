@@ -40,12 +40,6 @@ function setupHotkeys() {
                 return;
             }
 
-            if (typeof isBatchCloseModalOpen === 'function' && isBatchCloseModalOpen()) {
-                closeBatchCloseModal();
-                e.preventDefault();
-                return;
-            }
-
             if (els.archiveSettingsModal && !els.archiveSettingsModal.classList.contains('is-hidden')) {
                 closeArchiveSettings();
                 e.preventDefault();

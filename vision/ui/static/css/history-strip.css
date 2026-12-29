@@ -12,7 +12,7 @@
 
 .history {
     background: var(--panel);
-    border: none;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     padding: 6px 10px;
     height: 78px;
@@ -36,7 +36,7 @@
     display: flex;
     align-items: center;
     padding-right: 10px;
-    border-right: none;
+    border-right: 1px solid rgba(255,255,255,0.06);
 }
 
 .history-cards {
@@ -55,8 +55,8 @@
        сжимаются, надписи масштабируются через cqw. */
     flex: 1 1 0;
     min-width: 0;
-    border: none;
-    border-radius: 2px;
+    border: 1px solid;
+    border-radius: var(--radius-sm);
     container-type: inline-size;
     padding: 3px 4px;
     display: flex;
@@ -72,28 +72,34 @@
 }
 
 .history-card:hover {
-    filter: brightness(1.08);
+    border-color: var(--text-dim);
 }
 
-/* Последние корпуса оформлены как блоки корпусов на линии
-   (.line-token-piece): сплошная заливка цвета категории вместо
-   тонировки, скругление 2px и та же верхняя подсветка/тень. */
-.history-card.cat-good    { background: var(--ok); }
-.history-card.cat-bad     { background: var(--bad); }
-.history-card.cat-cleanup { background: var(--warn); }
+.history-card.cat-good    { border-color: var(--ok); background: var(--ok-bg); }
+.history-card.cat-bad     { border-color: var(--bad); background: var(--bad-bg); }
+.history-card.cat-cleanup { border-color: var(--warn); background: var(--warn-bg); }
 
-.history-card.cat-good,
-.history-card.cat-bad,
-.history-card.cat-cleanup {
-    box-shadow: inset 0 1px rgba(255,255,255,.13), 0 1px 2px rgba(0,0,0,.35);
-}
+.history-card.cat-good:hover { border-color: var(--ok); }
+.history-card.cat-bad:hover { border-color: var(--bad); }
+.history-card.cat-cleanup:hover { border-color: var(--warn); }
 
 .history-card-id {
     overflow: hidden;
     font-family: var(--font-ui);
-    font-size: 13px;
+    font-size: 10px;
     color: var(--text-dim);
     font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.history-card-symbol {
+    overflow: hidden;
+    /* 10px + узкий трекинг: «ЗАЧИСТКА» помещается в карточку без
+       обрезки, а ellipsis остаётся страховкой на узких окнах. */
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -103,16 +109,16 @@
    единицы не поддерживаются, остаётся базовый размер 10px. */
 @supports (width: 1cqw) {
     .history-card-id {
-        font-size: clamp(7px, 26cqw, 13px);
+        font-size: clamp(7px, 22cqw, 10px);
+    }
+    .history-card-symbol {
+        font-size: clamp(6px, 15cqw, 10px);
     }
 }
 
-/* Номер — тёмный и жирный, как на блоках линии; категорию показывает
-   сплошная заливка самой карточки. Словесная подпись (ГОДНО/БРАК/
-   ЗАЧИСТКА) остаётся только в aria-label. */
-.history-card.cat-good .history-card-id    { color: rgba(8, 13, 17, .86); font-weight: 800; }
-.history-card.cat-bad .history-card-id     { color: rgba(8, 13, 17, .86); font-weight: 800; }
-.history-card.cat-cleanup .history-card-id { color: rgba(8, 13, 17, .86); font-weight: 800; }
+.history-card.cat-good .history-card-symbol    { color: var(--ok); }
+.history-card.cat-bad .history-card-symbol     { color: var(--bad); }
+.history-card.cat-cleanup .history-card-symbol { color: var(--warn); }
 
 .history-card.history-card-placeholder {
     border-color: var(--border);
@@ -125,12 +131,17 @@
     border-color: var(--border);
 }
 
+.history-card-placeholder .history-card-symbol {
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
 /* ─── Process Phase Block (под монитором линии) ─────────────────── */
 
 .process-phase-panel {
     overflow: hidden;
     background: var(--panel);
-    border: none;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     padding: 6px 10px;
     height: 78px;
@@ -210,7 +221,7 @@
     height: 36px;
     min-width: 0;
     overflow: hidden;
-    border: none;
+    border: 1px solid currentColor;
     border-radius: var(--radius-lg, 5px);
     background: rgba(15, 19, 23, 0.94);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
