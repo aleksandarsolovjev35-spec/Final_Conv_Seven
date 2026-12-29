@@ -497,7 +497,7 @@ def test_thresholds_tabs_are_the_only_rule_headers():
     assert "thresholds-card-title" not in THRESHOLDS_JS
     # Название правила по-прежнему доступно во вкладке и aria-label.
     assert "thresholds-tab-label" in THRESHOLDS_JS
-    assert "thresholds.css?v=48" in INDEX_HTML
+    assert "thresholds.css?v=49" in INDEX_HTML
     assert "thresholds.js?v=35" in INDEX_HTML
 
 def test_thresholds_tab_hover_is_smooth():
@@ -543,9 +543,17 @@ def test_thresholds_rows_are_legible_and_well_spaced():
     assert "text-align: right;" not in input_rule
     assert "font-size: 9px;" not in css
     rows_rule = css.split(".thresholds-rows {", 1)[1].split("}", 1)[0]
+    card_body_rule = css.split(".thresholds-card-body {", 1)[1].split("}", 1)[0]
+    panel_rule = css.split(".thresholds-panel {", 1)[1].split("}", 1)[0]
+    assert "max-height: none;" in panel_rule
     assert "justify-content: flex-start;" in rows_rule
     assert "padding: 3px 2px;" in rows_rule
-    assert "height: calc(5 * 42px + 4 * 6px + 6px);" in rows_rule
+    # Список заполняет всю доступную высоту карточки; фиксированные
+    # пять строк больше не обрезают прокрутку наполовину.
+    assert "height: auto;" in rows_rule
+    assert "align-self: stretch;" in rows_rule
+    assert "align-items: stretch;" in card_body_rule
+    assert "height: calc(5 * 42px + 4 * 6px + 6px);" not in rows_rule
     assert "max-height: calc(5 * 42px + 4 * 6px + 6px);" not in rows_rule
     assert ".thresholds-rows.is-centered" not in css
     assert "margin-top: auto;" not in css

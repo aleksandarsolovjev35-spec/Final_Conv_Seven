@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="/static/css/gallery.css?v=37">
     <link rel="stylesheet" href="/static/css/process.css?v=65">
     <link rel="stylesheet" href="/static/css/motion.css?v=42">
-    <link rel="stylesheet" href="/static/css/thresholds.css?v=48">
+    <link rel="stylesheet" href="/static/css/thresholds.css?v=49">
     <link rel="stylesheet" href="/static/css/archive.css?v=14">
     <link rel="stylesheet" href="/static/css/yolo-feedback.css?v=17">
     <link rel="stylesheet" href="/static/css/operator.css?v=21">
@@ -191,14 +191,13 @@
                 </div>
 
                 <!-- Пороги правил выбранной (главной) камеры: над кнопками
-                     ручного управления лентой. Высота блока фиксирована —
-                     правая колонка HMI не прокручивается. Каждое правило —
-                     отдельная карточка; значения задаются числовыми полями.
-                     Одновременно видна одна карточка; переключение —
-                     вкладками-заголовками. У каждой карточки свой
-                     вертикальный ползунок (дорожка + бегунок): виден только
-                     при переполнении строк и показывает положение в списке.
-                     Редактирование — только до пуска
+                     ручного управления лентой. Панель занимает доступную
+                     высоту, правая колонка HMI не прокручивается. Каждое
+                     правило — отдельная карточка; значения задаются
+                     числовыми полями. Одновременно видна одна карточка;
+                     переключение — вкладками-заголовками. Список строк
+                     заполняет карточку и прокручивается колесом при
+                     переполнении. Редактирование — только до пуска
                      и после полной остановки. -->
                 <section id="thresholds-panel" class="thresholds-panel" data-slot-mode="batches"
                          data-ui-block="thresholds" aria-label="Пороги правил">
