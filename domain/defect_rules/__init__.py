@@ -20,7 +20,6 @@ from domain.defect_rules.rule_top_sinks             import TopSinksRule
 from domain.defect_rules.rule_top_glass             import TopGlassRule
 from domain.defect_rules.rule_top_glass_on_contacts import TopGlassOnContactsRule
 from domain.defect_rules.rule_top_platform_overlap  import TopPlatformOverlapRule
-from domain.defect_rules.rule_top_ring_snake        import TopRingSnakeRule
 
 __all__ = [
     "RuleResult",
@@ -38,5 +37,4 @@ __all__ = [
     "TopGlassRule",
     "TopGlassOnContactsRule",
     "TopPlatformOverlapRule",
-    "TopRingSnakeRule",
 ]
