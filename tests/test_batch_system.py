@@ -608,21 +608,41 @@ class BatchPanelStaticContractTest(unittest.TestCase):
         self.assertNotIn("batchOwnerName", batches_js)
 
     def test_returned_checkbox_and_metadata_example(self):
-        """Галочка «партию возвращали» есть в форме создания и в карточках,
-        а пример метаданных описывает поле ``returned`` для аналитика."""
+        """Галочка «партию возвращали» живёт только в карточках партий:
+        в форме создания её нет. Пример метаданных описывает поле
+        ``returned`` для аналитика."""
         index_html = (
             ROOT / "vision" / "ui" / "templates" / "index.html"
         ).read_text(encoding="utf-8")
-        self.assertIn('id="batch-returned-input"', index_html)
-        self.assertIn("ПАРТИЯ ВОЗВРАЩЕНА", index_html)
+        # В форме создания партии галочки больше нет.
+        self.assertNotIn('id="batch-returned-input"', index_html)
+        self.assertNotIn("ПАРТИЯ ВОЗВРАЩЕНА", index_html)
+        self.assertNotIn("batch-returned-toggle", index_html)
+        # Окно подтверждения закрытия партии вместо нативного confirm;
+        # крестика в окне нет — есть «ОТМЕНА». Порядок кнопок:
+        # «ЗАКРЫТЬ ПАРТИЮ» слева, «ОТМЕНА» справа.
+        self.assertIn('id="batch-close-modal"', index_html)
+        self.assertIn('id="batch-close-confirm"', index_html)
+        self.assertIn('id="batch-close-cancel"', index_html)
+        self.assertNotIn('id="batch-close-cross"', index_html)
+        self.assertLess(
+            index_html.index('id="batch-close-confirm"'),
+            index_html.index('id="batch-close-cancel"'),
+        )
 
         batches_js = (
             ROOT / "vision" / "ui" / "static" / "js" / "batches.js"
         ).read_text(encoding="utf-8")
+        # Галочка «ВОЗВРАЩЕНА» — только в карточке открытой партии.
         self.assertIn("batch-card-returned", batches_js)
-        self.assertIn("batch-returned-input", batches_js)
         self.assertIn("/api/batches/returned", batches_js)
         self.assertIn("ВОЗВРАЩЕНА", batches_js)
+        self.assertNotIn("batch-returned-input", batches_js)
+        # Закрытие партии — через оформленное окно, а не window.confirm.
+        self.assertIn("openBatchCloseModal", batches_js)
+        self.assertIn("closeBatchCloseModal", batches_js)
+        self.assertIn("confirmBatchClose", batches_js)
+        self.assertNotIn("window.confirm", batches_js)
 
         example = json.loads(
             (ROOT / "docs" / "batch_metadata_example.json").read_text(
@@ -635,6 +655,27 @@ class BatchPanelStaticContractTest(unittest.TestCase):
             self.assertIn(key, example)
         self.assertTrue(example["parts"])
         self.assertIn("category", example["parts"][0])
+
+    def test_modals_without_cancel_have_no_cross(self):
+        """В окнах, где есть «ОТМЕНА»/«ЗАКРЫТЬ», крестика-дубля нет:
+        одно окно — один способ закрыть без подтверждения."""
+        index_html = (
+            ROOT / "vision" / "ui" / "templates" / "index.html"
+        ).read_text(encoding="utf-8")
+        # Окно настроек архива: есть «ОТМЕНА» — крестика нет.
+        self.assertIn('id="archive-settings-cancel"', index_html)
+        self.assertNotIn('id="archive-settings-close"', index_html)
+        # Окно обводки YOLO: есть «ОТМЕНА» — крестика нет.
+        self.assertIn('id="yolo-mark-cancel"', index_html)
+        self.assertNotIn('id="yolo-mark-close"', index_html)
+        # Окно очереди YOLO: есть «ЗАКРЫТЬ» — крестика нет.
+        self.assertIn('id="yolo-export-cancel"', index_html)
+        self.assertNotIn('id="yolo-export-close"', index_html)
+        # Окно оператора: в режиме смены есть «ОТМЕНА» — крестика нет.
+        self.assertIn('id="operator-cancel-btn"', index_html)
+        self.assertNotIn('id="operator-modal-close"', index_html)
+        # Окно галереи отмены не имеет — крестик остаётся.
+        self.assertIn('id="gallery-close"', index_html)
 
     def test_static_assets_are_served(self):
         server = UIServer()

@@ -11,8 +11,11 @@ let thresholdsBodyKey = null;
 let thresholdsDirty = false;
 let thresholdsCardIndex = 0;
 
-// Глобальные для drag — переживают перерисовку, легко отменяются
-let _threshDragState = null;
+// Накопленная дельта колёсика, после которой список сдвигается на строку.
+// Один щелчок мыши (deltaY ~100) — ровно один шаг; тачпад копит мелкие
+// дельты до того же порога и даёт тот же построчный темп.
+const THRESHOLDS_WHEEL_TICK = 60;
+
 let _threshFetchSeq = 0;
 
 function thresholdsEditableBase() {
@@ -71,8 +74,6 @@ async function fetchThresholds(role) {
 function updateThresholdsPanel(force) {
     // Панель не скрывается ни в каком состоянии линии — блокируется
     // только редактирование (is-locked + disabled поля).
-    thresholdsSyncScroll();
-
     if (!thresholdsData || thresholdsData.role !== state.currentCamera) {
         thresholdsDirty = false;
         thresholdsData = null;
@@ -103,13 +104,6 @@ function renderThresholdsPanel() {
     if (els.thresholdsPanel) els.thresholdsPanel.classList.toggle('is-locked', !editable);
     const key = `${thresholdsData.role}|${thresholdsData.revision}`;
     if (key !== thresholdsBodyKey) {
-        // Если был активный drag — прерываем, чтобы не держать ссылку на удалённый DOM
-        if (_threshDragState) {
-            try { _threshDragState.track.classList.remove('is-dragging'); } catch (_) {}
-            _threshDragState = null;
-            document.removeEventListener('mousemove', _onThreshMouseMove);
-            document.removeEventListener('mouseup', _onThreshMouseUp);
-        }
         thresholdsBodyKey = key;
         renderThresholdsBody();
     }
@@ -166,23 +160,6 @@ function setThresholdInputsEditable(editable) {
     });
 }
 
-function _clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-function _onThreshMouseMove(e) {
-    if (!_threshDragState) return;
-    const {rows, track, thumb, startY, startTop, maxScroll, maxThumbTop} = _threshDragState;
-    const dy = e.clientY - startY;
-    const nt = _clamp(startTop + dy, 0, maxThumbTop);
-    thumb.style.top = nt + 'px';
-    if (maxThumbTop > 0 && maxScroll > 0) rows.scrollTop = (nt / maxThumbTop) * maxScroll;
-}
-function _onThreshMouseUp() {
-    if (!_threshDragState) return;
-    try { _threshDragState.track.classList.remove('is-dragging'); } catch (_) {}
-    _threshDragState = null;
-    document.removeEventListener('mousemove', _onThreshMouseMove);
-    document.removeEventListener('mouseup', _onThreshMouseUp);
-}
-
 function renderThresholdsBody() {
     const body = els.thresholdsBody;
     if (!body) return;
@@ -215,11 +192,20 @@ function renderThresholdsBody() {
         tabLabel.textContent = group.label || group.rule;
         tab.appendChild(tabLabel);
         tab.addEventListener('click', () => {
-            if (thresholdsCardIndex === index) { thresholdsSyncScroll(); return; }
+            if (thresholdsCardIndex === index) return;
             thresholdsCardIndex = index;
             updateCardVisibility();
         });
         tabs.appendChild(tab);
+        // Ряды по три заголовка: после каждого третьего правила (кроме
+        // последнего) вставляем невидимый перенос. Оставшиеся вкладки
+        // ложатся на следующий ряд и делят его ширину так же поровну,
+        // как первая строка — стили и поведение у всех вкладок общие.
+        if ((index + 1) % 3 === 0 && index !== rules.length - 1) {
+            const rowBreak = document.createElement('div');
+            rowBreak.className = 'thresholds-tab-break';
+            tabs.appendChild(rowBreak);
+        }
     });
     const THRESHOLDS_TAB_PAD = 20;
     const hoverCapable = !window.matchMedia || window.matchMedia('(hover: hover)').matches;
@@ -271,14 +257,6 @@ function renderThresholdsBody() {
         rows.className = 'thresholds-rows';
         for (const param of group.params || []) rows.appendChild(buildThresholdItem(param));
         cardBody.appendChild(rows);
-        const track = document.createElement('div');
-        track.className = 'thresholds-scroll-track thresholds-card-scroll-track';
-        track.setAttribute('aria-label', 'Прокрутка карточки правил');
-        track.tabIndex = 0;
-        const thumb = document.createElement('div');
-        thumb.className = 'thresholds-scroll-thumb';
-        track.appendChild(thumb);
-        cardBody.appendChild(track);
         card.appendChild(cardBody);
         cards.appendChild(card);
     });
@@ -308,90 +286,38 @@ function renderThresholdsBody() {
                 tab.style.flexBasis = '';
             }
         });
-        thresholdsSyncScroll();
         thresholdsScrollActiveTabIntoView();
-        requestAnimationFrame(() => { thresholdsSyncScroll(); thresholdsScrollActiveTabIntoView(); });
+        requestAnimationFrame(() => thresholdsScrollActiveTabIntoView());
     };
 
     cards.querySelectorAll('.thresholds-card').forEach(card => {
         const rows = card.querySelector('.thresholds-rows');
-        const track = card.querySelector('.thresholds-scroll-track');
-        const thumb = track ? track.querySelector('.thresholds-scroll-thumb') : null;
-        if (!rows || !track || !thumb) return;
-        rows.addEventListener('scroll', () => thresholdsSyncCard(rows, track, thumb));
-        track.addEventListener('mousedown', (e) => {
-            if (e.target === thumb) return;
-            if (track.classList.contains('is-idle')) return;
-            const rect = track.getBoundingClientRect();
-            const maxScroll = Math.max(0, rows.scrollHeight - rows.clientHeight);
-            if (maxScroll <= 0) return;
-            const trackH = track.clientHeight;
-            const thumbH = thumb.offsetHeight || 22;
-            const maxThumbTop = Math.max(0, trackH - thumbH);
-            const clickY = e.clientY - rect.top;
-            const desiredTop = _clamp(clickY - thumbH / 2, 0, maxThumbTop);
-            thumb.style.top = desiredTop + 'px';
-            rows.scrollTop = maxThumbTop > 0 ? (desiredTop / maxThumbTop) * maxScroll : 0;
-        });
-        thumb.addEventListener('mousedown', (e) => {
-            if (track.classList.contains('is-idle')) return;
-            e.preventDefault(); e.stopPropagation();
-            const trackH = track.clientHeight;
-            const thumbH = thumb.offsetHeight || 22;
-            const maxScroll = Math.max(0, rows.scrollHeight - rows.clientHeight);
-            const maxThumbTop = Math.max(0, trackH - thumbH);
-            const currentTop = parseFloat(thumb.style.top) || 0;
-            // если был предыдущий drag — отменяем
-            if (_threshDragState) {
-                try { _threshDragState.track.classList.remove('is-dragging'); } catch (_) {}
-                document.removeEventListener('mousemove', _onThreshMouseMove);
-                document.removeEventListener('mouseup', _onThreshMouseUp);
-            }
-            _threshDragState = {rows, track, thumb, startY: e.clientY, startTop: currentTop, maxScroll, maxThumbTop};
-            track.classList.add('is-dragging');
-            document.addEventListener('mousemove', _onThreshMouseMove);
-            document.addEventListener('mouseup', _onThreshMouseUp);
-        });
-        track.addEventListener('wheel', (e) => {
-            if (track.classList.contains('is-idle')) return;
-            e.preventDefault();
-            rows.scrollTop += e.deltaY;
+        if (!rows) return;
+        // Колёсико мыши: один щелчок — ровно одна строка порогов.
+        // Ползунка прокрутки в карточке больше нет, нативный скроллбар
+        // скрыт стилями; список двигается шагом «высота строки + зазор»
+        // с выравниванием по строкам и упором в границы списка.
+        let wheelAccumulator = 0;
+        rows.addEventListener('wheel', (event) => {
+            const maxScroll = rows.scrollHeight - rows.clientHeight;
+            if (maxScroll <= 0) return; // все строки видны: не перехватываем
+            event.preventDefault();
+            const unit = event.deltaMode === 1
+                ? 40 // deltaMode «строки»
+                : (event.deltaMode === 2 ? rows.clientHeight : 1);
+            wheelAccumulator += event.deltaY * unit;
+            if (Math.abs(wheelAccumulator) < THRESHOLDS_WHEEL_TICK) return;
+            const direction = Math.sign(wheelAccumulator);
+            wheelAccumulator = 0;
+            const item = rows.querySelector('.thresholds-item');
+            const gap = parseFloat(getComputedStyle(rows).rowGap) || 0;
+            const step = item ? item.offsetHeight + gap : rows.clientHeight;
+            const target = Math.round((rows.scrollTop + direction * step) / step) * step;
+            rows.scrollTop = Math.max(0, Math.min(maxScroll, target));
         }, {passive: false});
     });
 
     updateCardVisibility();
-}
-
-function thresholdsSyncCard(rows, track, thumb) {
-    if (!rows || !track || !thumb) return;
-    if (!thumb) thumb = track.querySelector('.thresholds-scroll-thumb');
-    if (!thumb) return;
-    const maxScroll = Math.max(0, rows.scrollHeight - rows.clientHeight);
-    if (maxScroll <= 0) {
-        track.classList.add('is-idle');
-        thumb.style.top = '0px';
-        if (rows.scrollTop) rows.scrollTop = 0;
-        return;
-    }
-    track.classList.remove('is-idle');
-    const trackH = track.clientHeight || 56;
-    const ratio = rows.clientHeight / Math.max(1, rows.scrollHeight);
-    const thumbH = Math.max(22, Math.min(Math.round(trackH * 0.6), Math.round(trackH * ratio)));
-    const maxThumbTop = Math.max(0, trackH - thumbH);
-    const top = maxScroll > 0 ? (rows.scrollTop / maxScroll) * maxThumbTop : 0;
-    thumb.style.height = thumbH + 'px';
-    thumb.style.top = top + 'px';
-}
-
-function thresholdsSyncScroll() {
-    const body = els.thresholdsBody;
-    if (!body) return;
-    const card = body.querySelector('.thresholds-card.is-active');
-    if (!card) return;
-    const rows = card.querySelector('.thresholds-rows');
-    const track = card.querySelector('.thresholds-scroll-track');
-    const thumb = track ? track.querySelector('.thresholds-scroll-thumb') : null;
-    thresholdsSyncCard(rows, track, thumb);
 }
 
 function thresholdsScrollActiveTabIntoView() {
@@ -485,7 +411,6 @@ function setupThresholdsControls() {
         });
     }
     window.addEventListener('resize', () => {
-        thresholdsSyncScroll();
         thresholdsScrollActiveTabIntoView();
     });
     updateThresholdsPanel();

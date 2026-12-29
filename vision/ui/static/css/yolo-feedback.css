@@ -147,7 +147,12 @@
     gap: 8px;
 }
 
-.yolo-close-btn {
+/* Крестика в шапках YOLO-окон нет: их закрывают «ОТМЕНА»/«ЗАКРЫТЬ»,
+   клик по фону или Escape. */
+
+/* Кнопка удаления кадра из очереди — крестик на чипе, не закрытие окна:
+   деструктивный акцент при наведении задаётся инверсией в красный. */
+.yolo-item-delete-btn {
     --btn-color:  var(--text-dim);
     --btn-invert: var(--bad);
     --btn-focus:  var(--bad);
@@ -320,7 +325,11 @@
     background: var(--bg-0);
     overflow-x: hidden;
     overflow-y: auto;
+    /* Полосу листают колёсиком: ползунок не показываем. */
+    scrollbar-width: none;
 }
+
+.yolo-marks-strip::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .yolo-marks-hint {
     color: var(--text-muted);
@@ -463,20 +472,12 @@
     gap: 12px;
 }
 
-/* Ползунок скроллбара очереди кадров — в тёмной industrial-теме,
+/* Очередь кадров листают колёсиком: ползунок не показываем —
    как у batch-list/gallery-grid/jog-panel. */
 .yolo-export-body {
-    scrollbar-width: thin;
-    scrollbar-color: var(--border-strong) transparent;
+    scrollbar-width: none;
 }
-.yolo-export-body::-webkit-scrollbar { width: 5px; }
-.yolo-export-body::-webkit-scrollbar-track { background: transparent; }
-.yolo-export-body::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border-radius: 4px;
-    border: 1px solid var(--panel);
-}
-.yolo-export-body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+.yolo-export-body::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 
 .yolo-export-stats {

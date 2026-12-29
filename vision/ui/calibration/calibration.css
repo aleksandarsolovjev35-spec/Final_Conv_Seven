@@ -315,8 +315,11 @@ button {
     gap: 6px;
     min-height: 0;
     overflow-y: auto;
-    scrollbar-gutter: stable;
+    /* Список листают колёсиком: ползунок не показываем. */
+    scrollbar-width: none;
 }
+
+.role-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .role-row {
     display: grid;

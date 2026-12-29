@@ -54,23 +54,43 @@
    заливкой при наведении у них не появляется. Активная вкладка
    выделяется акцентным цветом текста и обводкой по всем четырём
    сторонам (нижняя граница у вкладок своя, общая линия ленты
-   убрана). Все вкладки делят ширину ленты поровну
-   (flex: 1 1 0) и всегда умещаются целиком. Длинные названия
-   обрезаются многоточием; при наведении заголовок «разъезжается»:
-   вкладка плавно раскрывается до полного названия, соседние уступают
-   ширину, но сжатие разрешено — вкладки не уезжают за правый край.
-   Точную ширину названия измеряет thresholds.js (flex-basis);
-   полное название доступно в aria-label вкладки. */
+   убрана). Внутри ряда вкладки делят ширину поровну (flex: 1 1 0);
+   рядов может быть несколько: thresholds.js вставляет после каждого
+   третьего заголовка невидимый перенос (.thresholds-tab-break),
+   поэтому оставшиеся вкладки ложатся на следующий ряд и делят его
+   ширину так же поровну, как первая строка — стили и поведение у
+   всех вкладок общие. Длинные названия обрезаются многоточием; при
+   наведении заголовок «разъезжается»: вкладка плавно раскрывается
+   до полного названия, соседние уступают ширину, но сжатие
+   разрешено — вкладки не уезжают за правый край. Точную ширину
+   названия измеряет thresholds.js (flex-basis); полное название
+   доступно в aria-label вкладки. */
 .thresholds-tabs {
     display: flex;
+    flex-wrap: wrap;
     align-items: stretch;
-    gap: 2px;
+    /* Вертикальный зазор между рядами даёт сам перенос (2px),
+       поэтому row-gap нулевой — отступы одинаковые везде. */
+    column-gap: 2px;
+    row-gap: 0;
     flex: 0 0 auto;
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
 }
 .thresholds-tabs::-webkit-scrollbar { display: none; }
+/* Невидимый перенос ряда: занимает всю ширину строки, поэтому
+   следующие за ним вкладки переходят на новый ряд. */
+.thresholds-tab-break {
+    flex: 0 0 100%;
+    min-width: 100%;
+    height: 2px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
 .thresholds-tab {
     /* Равные доли ленты: сколько бы ни было правил, вкладки не
        разъезжаются за правый край, а сжимаются и остаются видимыми. */
@@ -158,13 +178,11 @@
 
 /* ─── Строка параметра: название | число ────────────────────────── */
 
-/* Тело карточки: строки параметров + собственный вертикальный ползунок.
-   Область строк всегда одной высоты (заполняет карточку). Если строки
-   не помещаются — появляется ползунок; если все видны — скрыт. */
+/* Тело карточки: только строки параметров. Область строк всегда одной
+   высоты (заполняет карточку). Ползунка прокрутки нет: строки листаются
+   колёсиком — один щелчок сдвигает список ровно на одну строку. */
 .thresholds-card-body {
     display: flex;
-    align-items: stretch;
-    gap: 7px;
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
@@ -184,7 +202,7 @@
     padding: 4px 2px 2px;
     overflow-x: hidden;
     overflow-y: auto;
-    /* Прокрутку выполняет стилизованный ползунок справа. */
+    /* Листается колёсиком построчно: нативный ползунок скрыт. */
     scrollbar-width: none;
     -ms-overflow-style: none;
 }
@@ -301,61 +319,10 @@
     cursor: not-allowed;
 }
 
-/* ─── Ползунок прокрутки карточки ──────────────────────────────────
-   Кастомный вертикальный скролл в стиле приложения: дорожка как
-   рельс (bg-2 + border-strong + 999px), бегунок-квадратик
-   (12×14, accent, radius 2px). Сверху вниз: верх шкалы —
-   начало списка, низ — конец. Квадратик своим положением показывает,
-   в какой части списка находится просмотр. Виден только когда строки
-   не помещаются; если всё видно — полностью скрыт. */
-
-.thresholds-scroll-track {
-    flex: 0 0 10px;
-    width: 10px;
-    min-width: 10px;
-    align-self: stretch;
-    position: relative;
-    margin: 0;
-    background: var(--bg-2);
-    border: 1px solid var(--border-strong);
-    border-radius: 999px;
-    cursor: pointer;
-    user-select: none;
-}
-
-.thresholds-scroll-thumb {
-    position: absolute;
-    left: 50%;
-    top: 0;
-    width: 14px;
-    height: 28px;
-    min-height: 22px;
-    border-radius: 3px;
-    background: var(--accent);
-    border: 1px solid var(--border-accent);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-    transform: translateX(-50%);
-    cursor: grab;
-    will-change: top, height;
-    transition: background 150ms var(--ease), height 120ms var(--ease);
-}
-
-.thresholds-scroll-thumb:active,
-.thresholds-scroll-track.is-dragging .thresholds-scroll-thumb {
-    cursor: grabbing;
-    background: var(--accent);
-    filter: brightness(1.15);
-}
-
-.thresholds-scroll-track:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: 2px;
-}
-
-/* Все строки карточки видны — ползунок не нужен и полностью скрыт. */
-.thresholds-scroll-track.is-idle {
-    display: none;
-}
+/* ─── Ползунок прокрутки карточки убран ────────────────────────────
+   Список строк листается колёсиком мыши: один щелчок — одна строка
+   (шаг и выравнивание считаются в thresholds.js). Нативный скроллбар
+   скрыт в .thresholds-rows, отдельной дорожки с бегунком больше нет. */
 
 .thresholds-actions {
     display: flex;
