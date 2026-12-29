@@ -190,13 +190,6 @@
     overflow-wrap: anywhere;
 }
 
-.operator-close-btn {
-    flex: 0 0 auto;
-    --btn-color: var(--text-dim);
-    --btn-invert: var(--bad);
-    --btn-focus: var(--bad);
-}
-
 .operator-cross-icon {
     display: block;
     width: 14px;
@@ -276,16 +269,11 @@
     gap: 5px;
     max-height: 196px;
     overflow-y: auto;
+    /* Список листают колёсиком: ползунок не показываем. */
+    scrollbar-width: none;
 }
 
-.operator-saved-list::-webkit-scrollbar {
-    width: 5px;
-}
-
-.operator-saved-list::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border-radius: 3px;
-}
+.operator-saved-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .operator-saved-item {
     display: flex;

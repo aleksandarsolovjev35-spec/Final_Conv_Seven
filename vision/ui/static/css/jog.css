@@ -12,12 +12,12 @@
     gap: 10px;
     min-height: 0;
     overflow-y: auto;
+    /* Панель листают колёсиком: ползунок не показываем. */
+    scrollbar-width: none;
     box-shadow: none;
 }
 
-.jog-panel::-webkit-scrollbar { width: 6px; }
-.jog-panel::-webkit-scrollbar-track { background: transparent; }
-.jog-panel::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+.jog-panel::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .jog-header {
     display: flex;

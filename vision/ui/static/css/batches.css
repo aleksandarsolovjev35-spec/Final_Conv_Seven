@@ -86,8 +86,15 @@
 .thresholds-view { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 5px; }
 [hidden] { display: none !important; }
 .batches-view { min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 2px; color: var(--text, #e8edf2); }
-.batch-create { display: grid; gap: 6px; padding: 9px; margin-right: 13px; border: 1px solid var(--border, #35404c); border-radius: 8px; }
-.batch-create > div { display: flex; align-items: center; gap: 7px; }
+.batch-create {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px;
+    border: 1px solid var(--border, #35404c);
+    border-radius: 8px;
+}
 .batch-create input {
     min-width: 0;
     height: 28px;
@@ -98,75 +105,97 @@
     border: 1px solid #394653;
     border-radius: 5px;
 }
-.batch-returned-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    cursor: pointer;
-    color: var(--text-muted, #69747c);
-    font-size: var(--fs-sm, 11px);
-    letter-spacing: 0.6px;
-    user-select: none;
-}
-.batch-create .batch-returned-toggle input {
-    width: 14px;
-    height: 14px;
-    flex: 0 0 auto;
-    padding: 0;
-    background: none;
-    border: 0;
-}
-.batch-returned-toggle input,
-.batch-card-returned input {
-    accent-color: var(--accent, #4da3ff);
-    margin: 0;
-    cursor: pointer;
-}
-.batch-returned-toggle input:checked + span {
-    color: var(--accent, #4da3ff);
-}
 .batch-card-returned {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     margin-left: auto;
+    padding: 3px 9px;
+    border: 1px solid var(--border, #303b44);
+    border-radius: 999px;
+    background: var(--bg-2, #182027);
     cursor: pointer;
     color: var(--text-muted, #69747c);
     font-size: var(--fs-xs, 9px);
-    letter-spacing: 0.6px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
     user-select: none;
+    transition: color .15s ease, border-color .15s ease, background .15s ease;
 }
+/* Чекбокс в цветах темы: тёмный квадрат, как у полей ввода; при отметке —
+   акцентная заливка с галочкой. Белый нативный квадрат не используется. */
 .batch-card-returned input {
+    appearance: none;
+    -webkit-appearance: none;
     width: 12px;
     height: 12px;
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-content: center;
+    margin: 0;
+    padding: 0;
+    background: #111820;
+    border: 1px solid var(--border-strong, #44515c);
+    border-radius: 3px;
+    cursor: pointer;
+    transition: background .12s ease, border-color .12s ease;
+}
+.batch-card-returned input::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background: #0f1317;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+    transform: scale(0);
+    transition: transform .12s ease;
+}
+.batch-card-returned input:checked {
+    background: var(--accent, #4da3ff);
+    border-color: var(--accent, #4da3ff);
+}
+.batch-card-returned input:checked::before {
+    transform: scale(1);
+}
+.batch-card-returned input:focus-visible {
+    outline: 1px solid var(--accent, #4da3ff);
+    outline-offset: 1px;
+}
+.batch-card-returned:has(input:disabled) input {
+    cursor: not-allowed;
+}
+.batch-card-returned:hover {
+    color: var(--text-dim, #9aa5ad);
+    border-color: var(--border-strong, #44515c);
 }
 .batch-card-returned input:checked + span {
     color: var(--accent, #4da3ff);
+}
+/* Отмеченная галочка: пилюля подсвечивается акцентом целиком. */
+.batch-card-returned:has(input:checked) {
+    color: var(--accent, #4da3ff);
+    border-color: rgba(120, 153, 165, .45);
+    background: var(--accent-glow, rgba(120, 153, 165, .12));
+}
+.batch-card-returned:has(input:disabled) {
+    opacity: .55;
+    cursor: not-allowed;
 }
 .batch-list {
     min-height: 0;
     flex: 1;
     overflow-y: auto;
-    /* Reserve the scrollbar lane before overflow appears so expanding a
-       card cannot squeeze the cards or shift the panel width. */
-    scrollbar-gutter: stable;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 2px 3px 2px 0;
+    padding: 2px;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border-strong) transparent;
+    /* Список листают колёсиком: ползунок не показываем ни в одном
+       движке, ширина карточек не зависит от наличия переполнения. */
+    scrollbar-width: none;
 }
-.batch-list::-webkit-scrollbar { width: 5px; }
-.batch-list::-webkit-scrollbar-track { background: transparent; }
-.batch-list::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border-radius: 4px;
-    border: 1px solid var(--panel);
-}
-.batch-list::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+.batch-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .batch-card {
     flex: 0 0 auto;
     cursor: pointer;
@@ -585,3 +614,74 @@
     #thresholds-panel[data-slot-mode="thresholds"] > .batches-view { transition-delay: 0s; }
 }
 @media (max-height: 800px) { .batches-view { gap: 6px; padding: 0 2px; } }
+
+/* ─── Окно подтверждения закрытия партии ─────────────────────────────
+   Оформленный диалог вместо нативного confirm. Крестика нет: окно
+   закрывают «ОТМЕНА», клик по фону или Escape. */
+
+.batch-close-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 560;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.batch-close-modal.is-hidden { display: none !important; }
+.batch-close-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.78);
+}
+.batch-close-dialog {
+    position: relative;
+    width: min(430px, 92vw);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-1, #13191e);
+    border: 1px solid var(--border-strong, #44515c);
+    border-radius: var(--radius-lg, 5px);
+    box-shadow: 0 18px 55px rgba(0, 0, 0, 0.55);
+}
+.batch-close-head {
+    display: flex;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border, #303b44);
+}
+.batch-close-title {
+    min-width: 0;
+    color: var(--bad, #c97676);
+    font: 700 12px var(--font-ui, 'Segoe UI', Arial, sans-serif);
+    letter-spacing: 1px;
+}
+.batch-close-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 20px;
+}
+.batch-close-text {
+    color: var(--text, #e0e5e9);
+    font: 600 13px var(--font-ui, 'Segoe UI', Arial, sans-serif);
+}
+.batch-close-name {
+    color: var(--text, #e0e5e9);
+    font-weight: 800;
+    letter-spacing: .03em;
+    overflow-wrap: anywhere;
+}
+.batch-close-warning {
+    color: var(--text-muted, #69747c);
+    font: 600 10px var(--font-ui, 'Segoe UI', Arial, sans-serif);
+    line-height: 1.5;
+}
+.batch-close-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 7px;
+    padding: 10px 20px;
+    border-top: 1px solid var(--border, #303b44);
+}
+.batch-close-actions .btn { min-width: 96px; }

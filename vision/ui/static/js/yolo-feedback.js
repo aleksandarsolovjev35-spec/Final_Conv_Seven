@@ -982,7 +982,7 @@ function renderYoloExportSummary(summary) {
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = 'btn btn-icon yolo-close-btn';
+        delBtn.className = 'btn btn-icon yolo-item-delete-btn';
         delBtn.textContent = '\u00d7';
         delBtn.setAttribute('aria-label', 'Удалить кадр из очереди');
         delBtn.addEventListener('click', async () => {
@@ -1143,7 +1143,6 @@ function setupYoloFeedback() {
         openYoloMarkModal({role: state.currentCamera});
     });
 
-    $('yolo-mark-close')?.addEventListener('click', closeYoloMarkModal);
     $('yolo-mark-cancel')?.addEventListener('click', closeYoloMarkModal);
     $('yolo-mark-backdrop')?.addEventListener('click', closeYoloMarkModal);
 
@@ -1161,7 +1160,6 @@ function setupYoloFeedback() {
     });
 
     $('yolo-export-open')?.addEventListener('click', openYoloExportModal);
-    $('yolo-export-close')?.addEventListener('click', closeYoloExportModal);
     $('yolo-export-cancel')?.addEventListener('click', closeYoloExportModal);
     $('yolo-export-backdrop')?.addEventListener('click', closeYoloExportModal);
     $('yolo-download-pending')?.addEventListener('click', () => exportYoloZip('pending'));

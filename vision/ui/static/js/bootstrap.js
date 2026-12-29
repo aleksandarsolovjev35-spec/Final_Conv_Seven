@@ -26,6 +26,13 @@ function setupHotkeys() {
                 return;
             }
 
+            const batchCloseModal = document.getElementById('batch-close-modal');
+            if (batchCloseModal && !batchCloseModal.classList.contains('is-hidden')) {
+                if (typeof closeBatchCloseModal === 'function') closeBatchCloseModal();
+                e.preventDefault();
+                return;
+            }
+
             const yoloMarkModal = document.getElementById('yolo-mark-modal');
             if (yoloMarkModal && !yoloMarkModal.classList.contains('is-hidden')) {
                 if (typeof closeYoloMarkModal === 'function') closeYoloMarkModal();

@@ -157,7 +157,6 @@ async function openArchiveSettings() {
 function setupArchiveSettings() {
     if (!els.archiveSettingsOpen) return;
     els.archiveSettingsOpen.addEventListener('click', openArchiveSettings);
-    els.archiveSettingsClose?.addEventListener('click', closeArchiveSettings);
     els.archiveSettingsCancel?.addEventListener('click', closeArchiveSettings);
     els.archiveSettingsBackdrop?.addEventListener('click', closeArchiveSettings);
     els.archivePickFolder?.addEventListener('click', chooseArchiveFolder);

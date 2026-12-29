@@ -50,14 +50,7 @@
     letter-spacing: 1px;
 }
 
-/* Кнопка закрытия модального окна — .btn.btn-icon; деструктивный
-   акцент при наведении задаётся инверсией в красный. */
-.archive-settings-close {
-    flex: 0 0 auto;
-    --btn-color: var(--text-dim);
-    --btn-invert: var(--bad);
-    --btn-focus: var(--bad);
-}
+/* Крестика в шапке нет: окно закрывают «ОТМЕНА», фон или Escape. */
 
 .archive-settings-body {
     display: flex;

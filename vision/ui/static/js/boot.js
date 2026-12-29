@@ -143,8 +143,6 @@ function revealUi() {
             if (typeof focusOperatorInputIfOpen === 'function') {
                 focusOperatorInputIfOpen();
             }
-            // После показа UI — сразу синхронизируем скролл порогов
-            if (typeof thresholdsSyncScroll === 'function') requestAnimationFrame(() => thresholdsSyncScroll());
         }, 180);
     }, 40);
 }

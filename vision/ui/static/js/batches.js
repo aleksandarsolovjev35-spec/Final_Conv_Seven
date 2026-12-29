@@ -4,6 +4,7 @@ let batchActionPending = false;
 let refreshBatchesBusy = false;
 let batchLoadingDepth = 0;
 let batchListRenderKey = '';
+let batchClosePendingId = null;
 
 // Место кнопки зависит только от состояния линии: во время цикла возврат
 // невозможен, поэтому поле названия занимает её место. Pending запроса —
@@ -235,6 +236,34 @@ function markBatchListRendered() {
     if (typeof checkUiReady === 'function') checkUiReady();
 }
 
+// ─── Окно подтверждения закрытия партии ─────────────────────────────
+// Заменяет нативный confirm: у окна есть «ОТМЕНА», фон и Escape.
+// Крестика нет — он дублировал бы отмену.
+
+function openBatchCloseModal(batchId) {
+    const modal = document.getElementById('batch-close-modal');
+    if (!modal) return;
+    batchClosePendingId = String(batchId || '');
+    const name = document.getElementById('batch-close-name');
+    if (name) name.textContent = batchClosePendingId || '—';
+    modal.classList.remove('is-hidden');
+    const confirmBtn = document.getElementById('batch-close-confirm');
+    if (confirmBtn) confirmBtn.focus();
+}
+
+function closeBatchCloseModal() {
+    batchClosePendingId = null;
+    const modal = document.getElementById('batch-close-modal');
+    if (modal) modal.classList.add('is-hidden');
+}
+
+function confirmBatchClose() {
+    const batchId = batchClosePendingId;
+    closeBatchCloseModal();
+    if (!batchId || batchActionPending) return;
+    batchRequest('/api/batches/close', {batch_id: batchId});
+}
+
 function renderBatchList(items = [], activeId = null) {
     const list = document.getElementById('batch-list');
     if (!list) return;
@@ -331,9 +360,7 @@ function renderBatchList(items = [], activeId = null) {
             close.disabled = batchActionPending;
             close.addEventListener('click', (e) => {
                 e.stopPropagation();
-                if (window.confirm('Закрыть партию? После закрытия продолжить её будет нельзя.')) {
-                    batchRequest('/api/batches/close', {batch_id: item.batch_id});
-                }
+                openBatchCloseModal(item.batch_id);
             });
             head.append(close);
         } else {
@@ -481,8 +508,6 @@ async function batchRequest(path, payload) {
         if (path === '/api/batches/open' && result && result.ok === true) {
             const idInput = document.getElementById('batch-id-input');
             if (idInput) idInput.value = '';
-            const returnedInput = document.getElementById('batch-returned-input');
-            if (returnedInput) returnedInput.checked = false;
         }
         const tasks = [apiGet('/api/batches')];
         if (typeof fetchStatus === 'function') {
@@ -526,16 +551,18 @@ function setupBatchManagement() {
     };
     bind('batch-open', () => {
         const input = document.getElementById('batch-id-input');
-        const returnedInput = document.getElementById('batch-returned-input');
         batchRequest('/api/batches/open', {
             batch_id: input ? input.value.trim() : '',
-            returned: Boolean(returnedInput && returnedInput.checked),
         });
     });
     bind('active-batch-detach', () => {
         if (!batchReturnAvailable()) return;
         batchRequest('/api/batches/detach');
     });
+    // Окно закрытия партии: отмена, подтверждение и клик по фону.
+    bind('batch-close-cancel', closeBatchCloseModal);
+    bind('batch-close-confirm', confirmBatchClose);
+    bind('batch-close-backdrop', closeBatchCloseModal);
 }
 
 document.addEventListener('DOMContentLoaded', () => {

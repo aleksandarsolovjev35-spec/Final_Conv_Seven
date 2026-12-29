@@ -94,9 +94,15 @@ def test_batch_cards_reveal_natural_content_down_and_up():
     batch_list = BATCHES_CSS.split(".batch-list {", 1)[1].split("}", 1)[0]
     batch_open = BATCHES_CSS.split("#batch-open {", 1)[1].split("}", 1)[0]
 
-    assert "margin-right: 13px;" in batch_create
+    assert "display: flex;" in batch_create
+    # Форма создания — одна растянутая строка: галочки «ВОЗВРАЩЕНА» в ней
+    # больше нет, резерв под ползунок списка тоже не нужен.
+    assert "margin-right: 13px;" not in batch_create
     assert "margin-right: 10px;" not in batch_open
-    assert "scrollbar-gutter: stable;" in batch_list
+    # Список партий листают колёсиком: ползунка нет, дорожка не резервируется.
+    assert "scrollbar-gutter: stable;" not in batch_list
+    assert "scrollbar-width: none;" in batch_list
+    assert ".batch-list::-webkit-scrollbar { display: none; width: 0; height: 0; }" in BATCHES_CSS
     assert "overflow-y: auto;" in batch_list
     assert "grid-template-rows" not in card
     assert "gap 280ms linear" in card and "gap: 0;" in collapsed
@@ -398,7 +404,9 @@ def test_status_reel_is_a_moving_drum():
     assert "reel.style.transform = `translateY(-${distance}px)`" in STATUS_JS
 
 def test_thresholds_tabs_are_the_only_rule_headers():
-    """Заголовки вкладок увеличены; повтор названия в карточке убран."""
+    """Заголовки вкладок увеличены; повтор названия в карточке убран.
+    Реализация вкладок — исходная: лента с равными долями (flex: 1 1 0),
+    многоточие и раскрытие по наведению через flex-basis."""
     css = (UI / "static" / "css" / "thresholds.css").read_text(encoding="utf-8")
     tab_rule = css.split(".thresholds-tab {", 1)[1].split("}", 1)[0]
     assert "font-size: 10px;" in tab_rule
@@ -409,8 +417,28 @@ def test_thresholds_tabs_are_the_only_rule_headers():
     assert "thresholds-card-title" not in THRESHOLDS_JS
     # Название правила по-прежнему доступно во вкладке и aria-label.
     assert "thresholds-tab-label" in THRESHOLDS_JS
-    assert "thresholds.css?v=37" in INDEX_HTML
-    assert "thresholds.js?v=30" in INDEX_HTML
+    assert "thresholds.css?v=44" in INDEX_HTML
+    assert "thresholds.js?v=34" in INDEX_HTML
+
+def test_thresholds_tabs_wrap_in_rows_of_three():
+    """Лента заголовков переносится рядами по три: JS вставляет
+    невидимый перенос после каждого третьего правила (кроме последнего),
+    оставшиеся вкладки ложатся на следующий ряд и делят его ширину так
+    же поровну, как первая строка — стили у всех вкладок общие."""
+    css = (UI / "static" / "css" / "thresholds.css").read_text(encoding="utf-8")
+    tabs_rule = css.split(".thresholds-tabs {", 1)[1].split("}", 1)[0]
+    assert "flex-wrap: wrap;" in tabs_rule
+    assert "row-gap: 0;" in tabs_rule
+    break_rule = css.split(".thresholds-tab-break {", 1)[1].split("}", 1)[0]
+    assert "flex: 0 0 100%;" in break_rule
+    assert "visibility: hidden;" in break_rule
+    # Механика переносов — в thresholds.js.
+    assert "thresholds-tab-break" in THRESHOLDS_JS
+    assert "(index + 1) % 3 === 0" in THRESHOLDS_JS
+    assert "index !== rules.length - 1" in THRESHOLDS_JS
+    # Исходная механика вкладок сохранена: равные доли и многоточие.
+    assert "flex: 1 1 0;" in css.split(".thresholds-tab {", 1)[1].split("}", 1)[0]
+    assert "text-overflow: ellipsis;" in css.split(".thresholds-tab-label {", 1)[1].split("}", 1)[0]
 
 def test_thresholds_tab_hover_is_smooth():
     """Раскрытие заголовка при наведении — без мгновенного сдвига текста."""
@@ -464,7 +492,30 @@ def test_thresholds_rows_are_legible_and_well_spaced():
     assert "input.focus()" in THRESHOLDS_JS
     assert "input.select()" in THRESHOLDS_JS
     assert "inputmode" in THRESHOLDS_JS
-    assert "batches.js?v=34" in INDEX_HTML
+    assert "batches.js?v=35" in INDEX_HTML
+
+
+def test_thresholds_card_scrollbar_is_gone_wheel_steps_one_row():
+    """Ползунок карточки порогов (дорожка + бегунок) убран: строки
+    листаются колёсиком, один щелчок — ровно одна строка."""
+    css = (UI / "static" / "css" / "thresholds.css").read_text(encoding="utf-8")
+    # Ни кастомной дорожки с бегунком, ни видимого нативного скроллбара.
+    assert "thresholds-scroll-track" not in css
+    assert "thresholds-scroll-thumb" not in css
+    assert "thresholds-card-scroll-track" not in THRESHOLDS_JS
+    assert "scrollbar-width: none;" in css.split(".thresholds-rows {", 1)[1].split("}", 1)[0]
+    # Логика построчного шага — в thresholds.js.
+    assert "THRESHOLDS_WHEEL_TICK" in THRESHOLDS_JS
+    assert "event.preventDefault()" in THRESHOLDS_JS
+    assert "rows.querySelector('.thresholds-item')" in THRESHOLDS_JS
+    assert "item.offsetHeight + gap" in THRESHOLDS_JS
+    # Перехват колёсика только при переполнении: всё видно — событие проходит.
+    assert "if (maxScroll <= 0) return;" in THRESHOLDS_JS
+    # Drag-состояние ползунка больше не существует.
+    assert "_threshDragState" not in THRESHOLDS_JS
+    assert "thresholdsSyncCard" not in THRESHOLDS_JS
+    assert "thresholdsSyncScroll" not in THRESHOLDS_JS
+
 
 def test_active_batch_return_icon_is_u_turn():
     """Кнопка возврата к партиям использует U-разворот."""
@@ -479,9 +530,9 @@ def test_active_batch_return_icon_is_u_turn():
 def test_active_batch_return_morphs_into_name_field():
     """В запущенной партии поле названия занимает место кнопки возврата."""
     assert 'data-return-state="available"' in INDEX_HTML
-    assert 'batches.css?v=47' in INDEX_HTML
+    assert 'batches.css?v=49' in INDEX_HTML
     assert 'status.js?v=79' in INDEX_HTML
-    assert 'batches.js?v=34' in INDEX_HTML
+    assert 'batches.js?v=35' in INDEX_HTML
 
     # U-разворот остаётся в разметке: это исходное, доступное состояние.
     button = INDEX_HTML.split('id="active-batch-detach"', 1)[1].split("</button>", 1)[0]
@@ -563,13 +614,13 @@ def test_boot_prefetch_and_return_button_pending():
 
     # Все изменённые ассеты получили новые версии.
     for ref in (
-        "base.css?v=43", "batches.css?v=47", "controls.css?v=82",
+        "base.css?v=43", "batches.css?v=49", "controls.css?v=82",
         "camera.css?v=58", "cameras.js?v=51", "diagnostics.js?v=61", "motion.css?v=42",
-        "yolo-feedback.css?v=11", "jog.js?v=46",
-        "operator.css?v=13", "operator.js?v=8", "core.js?v=74", "boot.js?v=35", "status.js?v=79",
-        "controls.js?v=64", "bootstrap.js?v=45",
-        "thresholds.js?v=30", "archive.css?v=10", "archive.js?v=7",
-        "batches.js?v=34", "yolo-feedback.js?v=10",
+        "yolo-feedback.css?v=12", "jog.js?v=46",
+        "operator.css?v=14", "operator.js?v=9", "core.js?v=75", "boot.js?v=36", "status.js?v=79",
+        "controls.js?v=64", "bootstrap.js?v=46",
+        "thresholds.js?v=34", "archive.css?v=11", "archive.js?v=8",
+        "batches.js?v=35", "yolo-feedback.js?v=11",
     ):
         assert ref in INDEX_HTML, ref
 
@@ -586,7 +637,9 @@ def test_no_native_tooltips_in_active_hmi():
         assert 'setAttribute("title"' not in source, js.name
 
 def test_operator_switch_modal_controls_are_clear_and_ordered():
-    """Смена оператора использует четкие крестики и порядок действий: сохранить, отмена."""
+    """Смена оператора закрывается «ОТМЕНА» без крестика-дубля в шапке;
+    порядок действий: сохранить, отмена. Маленькие крестики остаются
+    только на кнопках удаления сохранённых пользователей (из JS)."""
     modal = INDEX_HTML.split('id="operator-modal"', 1)[1].split(
         '<script src=', 1
     )[0]
@@ -594,7 +647,8 @@ def test_operator_switch_modal_controls_are_clear_and_ordered():
     operator_css = (UI / "static" / "css" / "operator.css").read_text(encoding="utf-8")
     cross_rule = operator_css.split('.operator-cross-icon {', 1)[1].split('}', 1)[0]
 
-    assert 'class="operator-cross-icon"' in modal
+    assert 'id="operator-modal-close"' not in modal
+    assert 'class="operator-cross-icon"' not in modal
     assert '&times;' not in modal
     assert "function createOperatorCrossIcon()" in OPERATOR_JS
     assert "removeBtn.appendChild(createOperatorCrossIcon());" in OPERATOR_JS
@@ -830,8 +884,8 @@ def test_footer_places_controls_left_services_center_and_exit_right():
     assert "var(--radius-md)" not in CONTROLS_CSS
     assert ">ПАУЗА<" not in INDEX_HTML and ">ПРОДОЛЖИТЬ<" not in INDEX_HTML
     assert 'controls.css?v=82' in INDEX_HTML
-    assert 'yolo-feedback.css?v=11' in INDEX_HTML
-    assert 'operator.css?v=13' in INDEX_HTML
+    assert 'yolo-feedback.css?v=12' in INDEX_HTML
+    assert 'operator.css?v=14' in INDEX_HTML
 
 
 def test_exit_button_uses_door_icon_animation_and_batch_guard():
@@ -938,14 +992,14 @@ def test_cycle_controls_hidden_without_selected_batch():
     assert "CONTROL_GLYPHS.lock" not in CONTROLS_JS
     assert "&& !els.btnMain.hidden" in BOOTSTRAP_JS
     assert "&& !els.btnMain.disabled" in BOOTSTRAP_JS
-    assert 'bootstrap.js?v=45' in INDEX_HTML
+    assert 'bootstrap.js?v=46' in INDEX_HTML
     footer = INDEX_HTML.split('<footer class="footer"', 1)[1].split("</footer>", 1)[0]
     controls = footer.split('class="buttons footer-controls footer-controls-left"', 1)[1].split("</div>", 1)[0]
     assert controls.count('<button ') == 2
     assert 'id="btn-stop"' in controls
     assert 'id="btn-exit"' in footer
     assert 'footer-exit-control footer-action-group is-hidden' in footer
-    assert 'bootstrap.js?v=45' in INDEX_HTML
+    assert 'bootstrap.js?v=46' in INDEX_HTML
 
 def test_stop_uses_reserved_non_overlapping_slot_during_transitions():
     """СТОП стоит в отдельном слоте и не пересекается с ПУСК при появлении/уходе."""
@@ -1118,8 +1172,8 @@ def test_archive_button_is_hidden_when_a_batch_is_selected():
     assert "group.classList.toggle('is-hidden', !visible);" in update
     assert "state.batchSelected = nextSelected;" in batch_slot
     assert "updateArchiveButton();" in batch_slot
-    assert 'archive.js?v=7' in INDEX_HTML
-    assert 'batches.js?v=34' in INDEX_HTML
+    assert 'archive.js?v=8' in INDEX_HTML
+    assert 'batches.js?v=35' in INDEX_HTML
 
 
 def test_camera_grid_fills_the_camera_window_including_letterbox():
